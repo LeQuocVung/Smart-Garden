@@ -150,7 +150,7 @@ DEV-F01
 DEV-L01
 ```
 
-App ID nhận diện một bản cài Controller và được giữ qua các lần chạy, ví dụ:
+App ID được lưu lại và dùng qua các lần chạy Controller, ví dụ:
 
 ```text
 APP-123456
@@ -210,7 +210,7 @@ Trong đó:
 - Header gồm 4 byte unsigned integer.
 - Length được lưu theo Network Byte Order.
 - Payload là chuỗi ASCII.
-- Payload tối đa 4096 bytes.
+- Payload tối đa 4096 byte. Buffer nhận tối thiểu 4097 byte.
 
 Ví dụ payload:
 
@@ -229,9 +229,12 @@ Các hàm cần triển khai:
 ```c
 int send_all(int fd, const void *buf, size_t len,
              const struct timespec *deadline);
+
 int recv_all(int fd, void *buf, size_t len,
              const struct timespec *deadline);
+
 int send_frame(int fd, const char *payload, const struct timespec *deadline);
+
 int recv_frame(int fd, char *buffer, size_t capacity,
                const struct timespec *deadline);
 ```
@@ -244,7 +247,7 @@ Yêu cầu:
 - Xử lý client đóng kết nối.
 - Kiểm tra payload length trước khi cấp phát hoặc đọc payload.
 - Từ chối frame có length bằng 0 hoặc vượt quá giới hạn.
-- Caller cấp `MAX_PAYLOAD_SIZE + 1` byte. Kiểm tra `capacity > length`, đọc đủ payload rồi ghi NUL. Đóng socket nếu frame lỗi hoặc buffer thiếu chỗ.
+- Không đọc vượt quá kích thước buffer.
 - Không sử dụng `strlen()` trên buffer nhận dữ liệu nếu chưa bảo đảm có ký tự kết thúc chuỗi `'\0'`.
 
 Quy ước giá trị trả về:
@@ -291,8 +294,8 @@ Dùng `DeviceType` từ `protocol.h`.
 
 Yêu cầu:
 
-- Mỗi tiến trình đặt `SO_REUSEADDR` trước khi bind UDP `INADDR_ANY:37020`. Kiểm thử broadcast LAN với cả bốn tiến trình trên một máy.
-- Bỏ datagram bị cắt hoặc sai quy tắc ASCII và độ dài ở file 00, mục 3.1.
+- UDP socket đặt `SO_REUSEADDR` trước khi bind `INADDR_ANY:37020`.
+- Cho phép nhận Broadcast.
 - Response phải gửi về địa chỉ và cổng nguồn của request.
 - IP của thiết bị được Controller lấy từ địa chỉ nguồn của UDP packet.
 - Không gửi password hoặc token qua UDP.
@@ -379,12 +382,7 @@ Cấu trúc queue định hướng:
 
 ```c
 typedef struct {
-    int client_fd;
-    struct timespec accepted_at;
-} ClientTask;
-
-typedef struct {
-    ClientTask *tasks;
+    int *client_fds;
 
     int capacity;
     int front;
@@ -405,7 +403,7 @@ Cần xác định:
 - Xử lý khi worker gặp lỗi.
 - Cơ chế dừng worker khi server shutdown.
 
-Dùng 4 worker và queue 16 socket. Khi queue đầy, đóng socket mới ngay.
+Nếu queue đầy, server có thể trả lỗi phù hợp nếu giao thức cho phép hoặc đóng connection mới nhận được. Không được để socket bị bỏ quên mà không đóng.
 
 **Lưu ý:** Thread Pool là lựa chọn chính cho phiên bản hoàn chỉnh. Có thể dùng thread-per-connection trong giai đoạn thử nghiệm ban đầu, nhưng không cần triển khai đồng thời cả hai mô hình.
 
@@ -468,18 +466,23 @@ Quy tắc:
 - Khi client disconnect, phải thu hồi session và token tương ứng.
 - Khi connection kết thúc, worker phải giải phóng tài nguyên.
 
-Trong phiên bản đầu tiên, mỗi thiết bị chỉ cho phép một controller session tại một thời điểm. Nếu đã có session hoạt động, HELLO hợp lệ từ connection mới nhận `ERROR|0|DEVICE_BUSY|...` trước khi đóng.
+Trong phiên bản đầu tiên, mỗi thiết bị chỉ cho phép một controller session tại một thời điểm. Nếu đã có session hoạt động, connection mới bị từ chối hoặc đóng theo chính sách `DEVICE_BUSY` đã thống nhất.
 
 ### 4.4. Timeout phía Server
 
-Dùng deadline monotonic và socket non-blocking với `poll()`, theo file 00, mục 3.9. `EINTR` và đọc từng phần giữ nguyên deadline. Hết hạn thì ghi log, thu hồi session nếu có, rồi đóng socket.
+Giá trị lấy theo mục 3.9 của file `00_Ke_hoach_va_phan_cong.md`.
 
-| Giai đoạn | Deadline |
-|---|---|
-| HELLO | `accept()` + `HELLO_TIMEOUT_SEC` (5 giây) cho cả frame, gồm thời gian chờ worker. Task lưu fd và thời điểm `accept()`. |
-| Session rảnh | Gửi xong `AUTH_OK` hoặc response trước + `SESSION_IDLE_TIMEOUT_SEC` (60 giây), chờ socket có dữ liệu. |
-| Nhận request sau xác thực | Khi socket có dữ liệu + `IO_TIMEOUT_SEC` (5 giây), cho cả frame. |
-| Gửi response | Khi bắt đầu gửi + `IO_TIMEOUT_SEC` (5 giây), cho cả frame. |
+| Giai đoạn | Giới hạn | Cách thực hiện gợi ý | Khi hết hạn |
+|---|---:|---|---|
+| Nhận trọn HELLO | `HELLO_TIMEOUT_SEC` = 5 giây | Tính từ lúc `accept()`, gồm thời gian chờ trong queue | Đóng kết nối |
+| Chờ request tiếp theo | `SESSION_IDLE_TIMEOUT_SEC` = 60 giây | `poll()` trước `recv_frame()` | Thu hồi token, đóng kết nối |
+| Đang nhận hoặc gửi frame | `IO_TIMEOUT_SEC` = 5 giây | Deadline monotonic chung cho header và payload | `recv_frame()`/`send_frame()` trả `-3`, thu hồi session, đóng kết nối |
+
+Lưu ý:
+
+- Queue lưu fd và giờ accept. Đọc từng phần hoặc gặp EINTR giữ nguyên deadline.
+- Không gửi thêm response khi đóng kết nối do timeout.
+- Ghi log sự kiện timeout, không kèm token.
 
 ---
 
@@ -503,9 +506,9 @@ Device Server kiểm tra:
 
 1. Message có đúng format không?
 2. Protocol Version có được hỗ trợ không?
-3. App ID có đúng cú pháp ở file 00, mục 3.1 không?
-4. Thiết bị có đang giữ ô session cho connection khác không?
-5. Password có chính xác không? Kiểm tra password và giữ ô session trong cùng giao dịch dưới mutex.
+3. App ID có hợp lệ không?
+4. Password có chính xác không?
+5. Thiết bị có đang phục vụ session khác không?
 
 Nếu xác thực thành công:
 
@@ -516,7 +519,7 @@ AUTH_OK|1|<device_id>|<token>|<device_type>|<device_name>
 Ví dụ:
 
 ```text
-AUTH_OK|1|DEV-S01|TOKEN_ABC|SENSOR|Soil Sensor
+AUTH_OK|1|DEV-S01|A8F3D912|SENSOR|Soil Sensor
 ```
 
 Nếu password sai:
@@ -546,10 +549,23 @@ Yêu cầu:
 - Token phải có tính ngẫu nhiên đủ mạnh.
 - Không sử dụng `rand()` hoặc `srand()` để sinh token.
 - Có thể đọc dữ liệu từ `/dev/urandom`.
-- Token dùng 32 byte ngẫu nhiên, mã hóa thành 64 chữ số hex thường.
+- Token nên có độ dài cố định, ví dụ 32 bytes trước khi chuyển thành chuỗi hexadecimal.
 - Token gắn với App ID và TCP connection hiện tại.
 
-Dùng `ServerSession` trong `auth.h`, mục 10.3.
+Ví dụ cấu trúc:
+
+```c
+typedef struct {
+    int active;
+
+    char app_id[64];
+    char token[65];
+
+    int client_fd;
+
+    time_t created_at;
+} DeviceSession;
+```
 
 Trong đó token 32 bytes biểu diễn bằng hexadecimal sẽ cần 64 ký tự, cộng thêm `'\0'`.
 
@@ -560,9 +576,9 @@ Sau khi xác thực, Controller gửi command có chứa token.
 Ví dụ:
 
 ```text
-GET_INFO|2|TOKEN_ABC
-CONTROL|3|TOKEN_ABC|POWER|ON
-SET_PARAM|4|TOKEN_ABC|HMIN|30
+GET_INFO|2|A8F3D912
+CONTROL|3|A8F3D912|POWER|ON
+SET_PARAM|4|A8F3D912|HMIN|30
 ```
 
 Server phải kiểm tra:
@@ -595,7 +611,17 @@ Khi token bị thu hồi, không được tiếp tục sử dụng token cũ đ�
 
 ### 5.5. Lưu trữ password
 
-Áp dụng file 00, mục 4.6. Chỉ dùng `PASSWORD` của file khởi động khi file `data/devices/<device_id>/password.conf` chưa tồn tại. File runtime có quyền `0600`. Nếu file đã có nhưng lỗi, báo lỗi khởi động. Password và token không xuất hiện trong log hoặc thông điệp lỗi. Giao thức mô phỏng truyền password qua TCP plaintext trong LAN kiểm soát.
+Trong phiên bản mô phỏng:
+
+- Có thể lưu password trong file cấu hình riêng của từng thiết bị.
+- Không commit password thật lên Git.
+- Hạn chế quyền đọc file cấu hình.
+- Không ghi password vào log.
+- Không gửi password trong response.
+
+Nếu có thời gian, có thể mở rộng sang lưu password dạng hash có salt.
+
+**Giới hạn bảo mật:** Giao thức hiện tại truyền password qua TCP dưới dạng plaintext. Cách này chỉ phù hợp với mô hình demo trong mạng LAN kiểm soát được. Không nên xem đây là cơ chế xác thực an toàn khi triển khai qua Internet hoặc mạng không tin cậy. Muốn triển khai thực tế cần bổ sung TLS và cơ chế lưu trữ thông tin xác thực phù hợp.
 
 ---
 
@@ -632,25 +658,27 @@ GET_INFO|2|TOKEN_ABC
 Response:
 
 ```text
-INFO|2|DEV-S01|SENSOR|POWER=ON;SENSOR_DATA_VALID=YES;HUMIDITY=45;N=30;P=20;K=25;SAMPLE_INTERVAL_MIN=5;LAST_UPDATE=1796821200;SAMPLE_ID=0123456789abcdef0123456789abcdef.1;SAMPLE_AGE_SEC=0
+INFO|2|DEV-S01|SENSOR|POWER=ON;SENSOR_DATA_VALID=YES;HUMIDITY=45;N=30;P=20;K=25;SAMPLE_INTERVAL_MIN=5;LAST_UPDATE=1796821200;SAMPLE_ID=abc123.1;SAMPLE_AGE_SEC=2
 ```
+
+Các ví dụ tiếp theo lược bớt trường. Danh sách INFO đầy đủ theo file 03, mục 14.
 
 Ví dụ với thiết bị tưới:
 
 ```text
-INFO|3|DEV-I01|IRRIGATION|POWER=ON;PUMP_STATE=OFF;AUTO_ENABLED=ON;HMIN=30;HMAX=70;SCHEDULE=06:00,17:30;WATER_DURATION_SEC=10;CURRENT_HUMIDITY=45;SENSOR_DATA_VALID=YES
+INFO|3|DEV-I01|IRRIGATION|POWER=ON;HMIN=30;HMAX=70;AUTO_ENABLED=ON
 ```
 
 Ví dụ với thiết bị bón phân:
 
 ```text
-INFO|4|DEV-F01|FERTILIZER|POWER=ON;FERTILIZING=NO;AUTO_ENABLED=ON;NMIN=20;PMIN=15;KMIN=25;CURRENT_N=30;CURRENT_P=20;CURRENT_K=25;CONCENTRATION_G_PER_L=2.5;VOLUME_L=5;FERTILIZER_MASS_G=12.5;SENSOR_DATA_VALID=YES
+INFO|4|DEV-F01|FERTILIZER|POWER=ON;NMIN=20;PMIN=15;KMIN=25;AUTO_ENABLED=ON
 ```
 
 Ví dụ với thiết bị đèn:
 
 ```text
-INFO|5|DEV-L01|LIGHT|POWER=ON;LIGHT_STATE=OFF;POWER_WATT=60;SCHEDULE_ENABLED=ON;SCHEDULE=18:00-22:00
+INFO|5|DEV-L01|LIGHT|POWER=ON;POWER_WATT=20;SCHEDULE_ENABLED=ON
 ```
 
 Yêu cầu:
@@ -744,14 +772,7 @@ Không nên để Người 1 tự triển khai các quy tắc nghiệp vụ củ
 
 ### 6.6. Dữ liệu cảm biến chuyển tiếp
 
-`SET_PARAM` với key `SENSOR_SAMPLE` chuyển cả mẫu trong một request. Dispatcher gọi `device_logic_set_param()` và trả `OK|<id>|SAMPLE_ACCEPTED` khi logic chấp nhận mẫu mới hoặc xác nhận mẫu lặp hợp lệ.
-
-```text
-SET_PARAM|10|TOKEN_I|SENSOR_SAMPLE|DEV-S01,0123456789abcdef0123456789abcdef.1,0,25.5
-SET_PARAM|11|TOKEN_F|SENSOR_SAMPLE|DEV-S01,0123456789abcdef0123456789abcdef.1,0,18,20,16
-```
-
-Cú pháp, kiểm tra nguồn, freshness và retry theo file 00, mục 3.8.
+Dispatcher parse một `SENSOR_SAMPLE` theo loại đích và gọi `device_logic_apply_snapshot()`. Khi thành công hoặc trùng mẫu hợp lệ, trả `OK|<id>|SAMPLE_ACCEPTED`. Định dạng mẫu theo file 00, mục 3.8.
 
 ### 6.7. MANUAL
 
@@ -797,10 +818,9 @@ Quy trình:
 1. Kiểm tra request format.
 2. Kiểm tra token và session.
 3. Kiểm tra password hiện tại.
-4. Kiểm tra password mới theo file 00, mục 3.1.
-5. Ghi file password rồi cập nhật bộ nhớ. Nếu lỗi lưu, giữ password và session hiện hành, trả `INTERNAL_ERROR`.
-6. Đánh dấu token vô hiệu và giữ ô session cho connection đang đóng.
-7. Gửi response cuối, đóng socket rồi giải phóng ô session.
+4. Kiểm tra độ dài password mới.
+5. Lưu password mới. Nếu ghi thất bại, trả `INTERNAL_ERROR` và giữ password cùng phiên cũ.
+6. Thu hồi token, gửi ACK cuối rồi đóng phiên.
 
 Response thành công:
 
@@ -842,7 +862,7 @@ Các mã lỗi thống nhất:
 | `UNKNOWN_COMMAND` | Command không tồn tại |
 | `UNAUTHORIZED` | Token không hợp lệ |
 | `INVALID_ARGUMENT` | Tham số không hợp lệ |
-| `INVALID_STATE` | Trạng thái thiết bị không cho phép thao tác |
+| `INVALID_STATE` | Trạng thái hiện tại không cho phép thao tác |
 | `UNSUPPORTED_COMMAND` | Thiết bị không hỗ trợ command |
 | `UNSUPPORTED_VERSION` | Protocol Version không được hỗ trợ |
 | `DEVICE_BUSY` | Thiết bị đang có session khác |
@@ -905,34 +925,39 @@ SEND_FRAME()
 
 ### 7.3. Interface với Người 3
 
-Dùng `device_logic.h` theo file 00, mục 7.3. `main` Người 1 đọc metadata và xác thực cấu hình trước khi mở socket. Gọi `device_logic_init(type, config_path, settings_path)` trước khi tạo thread, `device_logic_update()` từ scheduler và `device_logic_cleanup()` sau khi join. Dispatcher gọi các API bên dưới. Logic tự khóa trạng thái dùng chung.
-
-```c
-int device_logic_init(DeviceType type, const char *config_path,
-                      const char *settings_path);
-int device_logic_get_info(char *buffer, size_t capacity);
-int device_logic_set_power(int enabled);
-int device_logic_set_param(const char *key, const char *value);
-int device_logic_manual(const char *action, const char *args);
-void device_logic_update(void);
-void device_logic_cleanup(void);
-```
-
-Server tự ghép tiền tố `INFO|<id>|<device_id>|<device_type>|`. Giá trị API chỉ chứa cặp key/value như trong file 03, mục 14.
+Dùng `device_logic.h` theo file 03, mục 3.3. Người 1 truyền `DeviceConfig` lúc khởi tạo, gọi API từ dispatcher và ghép vỏ INFO. Người 3 quản lý trạng thái và mutex nghiệp vụ.
 
 ### 7.4. Quy ước kết quả API
 
-Các hàm `device_logic_*` trả `int` theo bảng sau. Dùng các tên trong `device_logic.h` để hai bên dùng cùng mã.
+Người 3 cần cung cấp quy ước kết quả thống nhất, ví dụ:
 
-| Giá trị | Tên | Response nếu có request |
-|---:|---|---|
-| 0 | `DEVICE_LOGIC_OK` | `INFO` với `GET_INFO`, hoặc `OK` theo file 00, mục 3.6 |
-| -1 | `DEVICE_LOGIC_INVALID_ARGUMENT` | `INVALID_ARGUMENT` |
-| -2 | `DEVICE_LOGIC_UNSUPPORTED` | `UNSUPPORTED_COMMAND` |
-| -3 | `DEVICE_LOGIC_INTERNAL_ERROR` | `INTERNAL_ERROR` |
-| -4 | `DEVICE_LOGIC_INVALID_STATE` | `INVALID_STATE` |
+```text
+ 0 : Thành công
+-1 : Tham số không hợp lệ
+-2 : Thiết bị không hỗ trợ thao tác
+-3 : Lỗi nội bộ
+-4 : Trạng thái hiện tại không cho phép thao tác (INVALID_STATE)
+```
 
-Khi `init` trả lỗi, kết thúc tiến trình trước khi mở socket. Chỉ gửi phần `INFO` sau khi cả logic lẫn bước ghép payload đều thành công.
+Dispatcher chuyển các kết quả này thành response protocol tương ứng.
+
+Ví dụ:
+
+```text
+device_logic_set_param("HMIN", "30")
+```
+
+Nếu thành công:
+
+```text
+OK|5|PARAMETER_UPDATED
+```
+
+Nếu giá trị không hợp lệ:
+
+```text
+ERROR|5|INVALID_ARGUMENT|Invalid HMIN
+```
 
 ---
 
@@ -958,7 +983,7 @@ parameter = HMIN
 value     = 30
 ```
 
-Tách trên từng dấu `|` và giữ cả trường rỗng để phát hiện sai cấu trúc. Kiểm tra byte trên đúng độ dài payload trước khi xử lý chuỗi. Dùng giới hạn trường ở file 00, mục 3.1 và kiểm tra thứ tự Request ID theo mục 3.5.
+Giữ các trường rỗng khi tách theo `|` để kiểm tra số trường. Áp dụng giới hạn của `protocol.h`.
 
 ### 8.2. Kiểm tra dữ liệu
 
@@ -1106,7 +1131,6 @@ Ví dụ:
 #define DISCOVERY_PORT 37020
 
 #define MAX_PAYLOAD_SIZE 4096
-#define FRAME_BUFFER_SIZE (MAX_PAYLOAD_SIZE + 1)
 
 /* Thời gian (giây), theo mục 3.9 của file 00 */
 #define DISCOVERY_TIMEOUT_SEC     3
@@ -1124,9 +1148,6 @@ Ví dụ:
 
 #define MAX_TOKEN_LENGTH 64
 #define MAX_APP_ID_LENGTH 63
-#define MAX_PASSWORD_LENGTH 63
-#define MAX_KEY_LENGTH 31
-#define MAX_VALUE_LENGTH 255
 
 #define MAX_DEVICE_ID_LENGTH 31
 #define MAX_DEVICE_NAME_LENGTH 63
@@ -1162,9 +1183,12 @@ Các thành viên khác phải sử dụng định nghĩa trong file này thay v
 
 int send_all(int fd, const void *buf, size_t len,
              const struct timespec *deadline);
+
 int recv_all(int fd, void *buf, size_t len,
              const struct timespec *deadline);
+
 int send_frame(int fd, const char *payload, const struct timespec *deadline);
+
 int recv_frame(int fd, char *buffer, size_t capacity,
                const struct timespec *deadline);
 
@@ -1177,27 +1201,27 @@ int recv_frame(int fd, char *buffer, size_t capacity,
 #ifndef AUTH_H
 #define AUTH_H
 
-#include <stdint.h>
-#include "protocol.h"
+#include <stddef.h>
 
-typedef struct {
-    int active;
-    int client_fd;
-    char app_id[MAX_APP_ID_LENGTH + 1];
-    char token[MAX_TOKEN_LENGTH + 1];
-    uint32_t last_request_id;
-} ServerSession;
+int authenticate_app(
+    int client_fd,
+    const char *app_id,
+    const char *password,
+    char *token_out,
+    size_t token_capacity
+);
 
-int authenticate_app(int client_fd, const char *app_id,
-                     const char *password, ServerSession *session);
-int validate_token(const ServerSession *session, int client_fd,
-                   const char *token);
-void revoke_session(ServerSession *session, int client_fd);
+int validate_token(
+    int client_fd,
+    const char *token
+);
+
+void revoke_session(int client_fd);
 
 #endif
 ```
 
-`authenticate_app()` trả `0` nếu thành công, `-1` khi password sai, `-2` nếu đã có session khác và `-3` khi lỗi nội bộ. Dispatcher chuyển lần lượt thành `AUTH_OK`, `AUTH_FAIL`, `DEVICE_BUSY` hoặc `INTERNAL_ERROR`. Caller kiểm tra cú pháp HELLO trước. `validate_token()` trả 1 khi hợp lệ, 0 nếu sai. `revoke_session()` chỉ thu hồi session nếu fd khớp. Giữ ô session dưới mutex cho đến khi worker sở hữu đã hoàn tất I/O hoặc bắt đầu đóng; mọi kiểm tra và cập nhật session chung dùng cùng mutex.
+Phiên gắn với đúng `client_fd`. Server kiểm tra và cập nhật phiên dùng chung dưới mutex.
 
 ### 10.4. `device_server.h`
 
@@ -1218,9 +1242,11 @@ void device_server_stop(void);
 #ifndef WORKER_POOL_H
 #define WORKER_POOL_H
 
+#include <time.h>
+
 int worker_pool_init(int worker_count, int queue_capacity);
 
-int worker_pool_submit(int client_fd);
+int worker_pool_submit(int client_fd, struct timespec accepted_at);
 
 void worker_pool_shutdown(void);
 
@@ -1375,9 +1401,7 @@ Kết quả: Password cũ không còn sử dụng được sau khi đổi.
 - [ ] Một frame được nhận qua nhiều lần `recv()` vẫn được ghép đúng.
 - [ ] Nhiều frame gửi liên tiếp được xử lý đúng thứ tự.
 - [ ] Payload length bằng 0 bị từ chối.
-- [ ] Payload 4096 byte hợp lệ vừa buffer 4097 byte. Length 0 hoặc 4097 bị từ chối.
-- [ ] Parser từ chối trường rỗng ở giữa và cuối, byte NUL và ký tự điều khiển.
-- [ ] Gửi frame làm nhiều phần qua mốc deadline vẫn bị ngắt đúng hạn.
+- [ ] Payload length vượt 4096 bytes bị từ chối.
 - [ ] Payload không vừa buffer bị từ chối an toàn.
 - [ ] Server xử lý đúng khi client đóng kết nối giữa frame.
 - [ ] Client dừng giữa frame quá 5 giây thì bị đóng kết nối.
