@@ -166,11 +166,11 @@ Khi khởi động:
 
 1. Kiểm tra file lưu App ID.
 2. Nếu file tồn tại và dữ liệu hợp lệ, đọc App ID.
-3. Nếu chưa tồn tại, sinh App ID mới.
+3. Nếu chưa tồn tại, sinh App ID mới. Nếu đã có nhưng sai cú pháp hoặc lỗi đọc, báo lỗi khởi động.
 4. Lưu App ID vào file.
 5. Sử dụng App ID cho các lần Discovery và Authentication.
 
-Có thể lưu tại:
+Lưu tại:
 
 ```text
 data/
@@ -179,7 +179,7 @@ data/
 
 ### 3.3. Sinh App ID
 
-Không sử dụng `rand()` làm nguồn ngẫu nhiên bảo mật.
+Sinh phần đuôi App ID bằng 16 byte ngẫu nhiên mã hóa hex và thêm tiền tố `APP-`. Đọc/ghi theo cú pháp file 00, mục 3.1. Lưu file nguyên tử trước khi dùng ID.
 
 Có thể sử dụng:
 
@@ -211,7 +211,7 @@ Người dùng có thể:
 
 Một Controller có thể quản lý nhiều vườn.
 
-Một thiết bị có thể được thêm vào vườn theo chính sách mà nhóm thống nhất. Trong phiên bản đầu, nên tránh thêm cùng một Device ID nhiều lần vào một vườn.
+Mỗi Device ID thuộc tối đa một vườn và mỗi vườn có tối đa một Sensor.
 
 ### 4.2. Cấu trúc dữ liệu
 
@@ -221,13 +221,15 @@ Một thiết bị có thể được thêm vào vườn theo chính sách mà n
 #ifndef GARDEN_H
 #define GARDEN_H
 
+#include "protocol.h"
+
 #define MAX_GARDENS 50
 #define MAX_DEVICES_PER_GARDEN 100
 
 typedef struct {
-    char device_id[64];
-    char device_type[32];
-    char device_name[128];
+    char device_id[MAX_DEVICE_ID_LENGTH + 1];
+    DeviceType type;
+    char device_name[MAX_DEVICE_NAME_LENGTH + 1];
 
     char ip_address[64];
     int tcp_port;
@@ -288,7 +290,8 @@ Yêu cầu:
 
 - Kiểm tra giới hạn số lượng vườn.
 - Kiểm tra giới hạn số lượng thiết bị.
-- Không cho phép thêm trùng Device ID trong cùng một vườn.
+- Mỗi Device ID chỉ thuộc một vườn trong Controller. Mỗi vườn có tối đa một Sensor. Kiểm tra khi thêm và khi tải từ file.
+- Đồng bộ danh sách vườn giữa CLI và relay. Lấy bản sao danh sách dưới mutex, giải phóng mutex trước I/O. Khi xóa thiết bị hoặc vườn, ngừng tạo lượt relay mới, cho request đã gửi kết thúc rồi xóa trạng thái relay liên quan.
 - Kiểm tra Garden ID trước khi thao tác.
 - Kiểm tra dữ liệu đầu vào.
 - Cập nhật dữ liệu lưu trữ sau khi thay đổi.
@@ -297,7 +300,7 @@ Yêu cầu:
 
 Phiên bản đầu không cần database.
 
-Có thể sử dụng file text hoặc CSV với format do nhóm thống nhất.
+Dùng file text theo mẫu sau. Đọc các file theo thứ tự tên; bỏ cả file sai cấu trúc hoặc xung đột Device ID với vườn đã tải và báo rõ file lỗi.
 
 Ví dụ:
 
@@ -498,13 +501,9 @@ Quy trình:
 Người 2 phải sử dụng các hàm framing đã thống nhất với Người 1:
 
 ```c
-int send_frame(int fd, const char *payload);
-
-int recv_frame(
-    int fd,
-    char *buffer,
-    size_t capacity
-);
+int send_frame(int fd, const char *payload, const struct timespec *deadline);
+int recv_frame(int fd, char *buffer, size_t capacity,
+               const struct timespec *deadline);
 ```
 
 Không tự xây dựng framing khác.
@@ -517,7 +516,7 @@ Format frame:
 
 Header 4 byte sử dụng Network Byte Order.
 
-Payload tối đa 4096 bytes.
+Payload tối đa 4096 byte. Cấp buffer nhận 4097 byte và truyền deadline monotonic chung của request/response cho `send_frame()` và `recv_frame()`.
 
 ### 6.3. Authentication Request
 
@@ -555,40 +554,11 @@ ERROR|0|DEVICE_BUSY|Device already has an active session
 
 ### 6.5. Quản lý session phía Controller
 
-Đề xuất:
+`DeviceSession` do `tcp_client.h` sở hữu. Mỗi `DeviceRecord` dùng một session ổn định theo Device ID, có fd, trạng thái xác thực, token, metadata đã xác thực (`device_id`, `type`, `device_name`), `uint32_t next_request_id`, thời điểm response cuối và một mutex.
 
-```c
-typedef struct {
-    int socket_fd;
+Khi nhận `AUTH_OK`, Client kiểm tra version, số trường, cú pháp token, Device ID và loại so với `DeviceRecord` đã chọn. Tên hợp lệ từ `AUTH_OK` được giữ để hiển thị. Nếu metadata không khớp hoặc response sai cấu trúc, đóng socket và xóa token. Sau xác thực hợp lệ, đặt Request ID đầu là 2.
 
-    char device_id[64];
-    char app_id[64];
-
-    char token[65];
-
-    int authenticated;
-    int connected;
-
-    unsigned int next_request_id;
-} DeviceSession;
-```
-
-Sau khi nhận `AUTH_OK`:
-
-- Lưu token trong bộ nhớ.
-- Đánh dấu session đã xác thực.
-- Khởi tạo Request ID tiếp theo.
-- Cho phép gửi command.
-
-Khi disconnect:
-
-- Đóng socket.
-- Xóa token khỏi bộ nhớ.
-- Đặt `authenticated = 0`.
-- Đặt `connected = 0`.
-- Không sử dụng lại session cũ.
-
-Không ghi token hoặc password vào log.
+CLI, keepalive và relay đi qua cùng session API. Mutex bao việc kiểm tra trạng thái, cấp Request ID, tạo payload, gửi, đọc và xác thực response, cập nhật trạng thái hoặc đóng fd. Không giữ mutex quản lý vườn trong các bước mạng. Đóng/xóa token dưới cùng mutex để thread nền không dùng fd đã bị thay thế. Trước khi hủy session, ngừng cấp tham chiếu mới và đợi các tác vụ đang dùng session hoàn tất.
 
 ### 6.6. Xử lý lỗi kết nối
 
@@ -622,8 +592,8 @@ Quy tắc:
 
 - Nhập password **trước** khi gọi `connect()`, vì Server chỉ chờ HELLO 5 giây.
 - Keepalive và Sensor Relay chạy trên thread nền để không bị dừng khi CLI đang chờ người dùng nhập.
-- Mỗi session có một mutex, bảo đảm tại một thời điểm chỉ có một request và Request ID tăng đúng thứ tự.
-- Request bị timeout có thể đã được thiết bị thực hiện. Không tự gửi lại `MANUAL` hoặc `CHANGE_PASSWORD`.
+- Dùng một deadline monotonic chung kể từ lúc bắt đầu gửi payload đến khi nhận đủ response. Keepalive kiểm tra lại độ rảnh sau khi lấy mutex session. Poll Sensor thành công đã tính là hoạt động của session Sensor.
+- Request hết hạn có thể đã được thực hiện. Chỉ relay tự thử lại mẫu theo mục 13. Trường hợp `CHANGE_PASSWORD` mất ACK, hướng dẫn người dùng xác minh password bằng một phiên mới.
 - Mất session thì không tự đăng nhập lại; thông báo để người dùng kết nối và nhập password.
 
 ---
@@ -655,24 +625,12 @@ Không cần triển khai nhiều request đồng thời trên cùng TCP connect
 ### 7.2. Hàm gửi request chung
 
 ```c
-int client_send_request(
-    DeviceSession *session,
-    const char *payload,
-    char *response,
-    size_t response_capacity
-);
+int client_send_request(DeviceSession *session, const char *command,
+                        const char *const args[], size_t arg_count,
+                        char *response, size_t response_capacity);
 ```
 
-Chức năng:
-
-1. Kiểm tra session.
-2. Kiểm tra socket còn hợp lệ.
-3. Gửi frame.
-4. Nhận frame response.
-5. Kiểm tra response.
-6. Trả response cho module gọi.
-
-Có thể thiết kế hàm tạo request riêng để tự động gắn Request ID và token.
+Caller truyền tên lệnh và các trường đứng sau token; `GET_INFO` có `arg_count=0`. Hàm tự cấp Request ID, chèn token và làm trọn trao đổi dưới mutex session. Buffer response cấp ít nhất 4097 byte. Trả `0` khi nhận response protocol hợp lệ, kể cả `ERROR` hợp lệ của Server. Nếu lỗi I/O, hết hạn, lệch Request ID, sai cấu trúc hoặc sai định danh trong `INFO`, đóng session và trả giá trị âm. Sau `UNAUTHORIZED` hoặc `PASSWORD_CHANGED` hợp lệ, cập nhật và đóng session trước khi nhả mutex.
 
 ### 7.3. Phân loại response
 
@@ -702,7 +660,7 @@ Controller cần:
 - Hiển thị thông báo phù hợp.
 - Không giả định mọi response đều là `OK`.
 
-Nếu response có Request ID không khớp request đang chờ, cần xem đây là lỗi protocol hoặc lỗi session.
+`GET_INFO` chỉ thành công với `INFO` đúng loại và đúng ID thiết bị. Các lệnh còn lại chỉ thành công với `OK` và mã thông báo tương ứng trong file 00, mục 3.6. CLI hiển thị lỗi protocol hoặc lỗi thao tác tương ứng.
 
 ---
 
@@ -738,8 +696,8 @@ Hiển thị các trường được Sensor cung cấp:
 - N.
 - P.
 - K.
-- Thời điểm cập nhật.
-- Chu kỳ lấy mẫu.
+- Thời điểm cập nhật, đổi từ `LAST_UPDATE` (Unix giây UTC) sang giờ cục bộ.
+- Chu kỳ lấy mẫu và trạng thái Sensor có dữ liệu. Relay đọc thêm `SAMPLE_ID` và `SAMPLE_AGE_SEC`.
 
 Ví dụ:
 
@@ -750,17 +708,15 @@ Device ID: DEV-S01
 Device Name: Soil Sensor
 
 Humidity: 45 %
-Nitrogen: 30
-Phosphorus: 20
-Potassium: 25
+Nitrogen: 30 mg/kg
+Phosphorus: 20 mg/kg
+Potassium: 25 mg/kg
 
 Sample Interval: 5 minutes
 Last Update: 10:30:00
 ```
 
-Trường nhiệt độ `T` chỉ hiển thị nếu module Sensor thực sự hỗ trợ và trả về trường này.
-
-Không tự tạo giá trị nhiệt độ nếu Sensor không cung cấp.
+Khi `SENSOR_DATA_VALID=NO`, hiển thị chưa có mẫu và bỏ qua relay.
 
 ### 8.3. Irrigation
 
@@ -861,7 +817,7 @@ Schedule: 18:00-22:00
 Light State: OFF
 ```
 
-Các tên trường hiển thị có thể khác nhau tùy response thực tế, nhưng phải sử dụng đúng dữ liệu mà Device Server trả về.
+Đọc đúng các key INFO được liệt kê ở file 03, mục 14. Từ chối key bắt buộc thiếu hoặc trùng. Có thể bỏ qua key bổ sung hợp lệ về cú pháp.
 
 ---
 
@@ -948,6 +904,7 @@ Người 3 chịu trách nhiệm xử lý xung đột giữa điều khiển th�
 |---|---|---|
 | `HMIN` | Ngưỡng độ ẩm thấp | % |
 | `HMAX` | Ngưỡng độ ẩm cao | % |
+| `HUMIDITY_RANGE` | Đổi đồng thời hai ngưỡng | % |
 | `SCHEDULE` | Lịch tưới | Giờ |
 | `WATER_DURATION_SEC` | Thời lượng tưới | Giây |
 | `AUTO_ENABLED` | Bật/tắt tự động | ON/OFF |
@@ -969,8 +926,7 @@ SET_PARAM|10|TOKEN_I|AUTO_ENABLED|OFF
 Đặt ngưỡng độ ẩm:
 
 ```text
-SET_PARAM|11|TOKEN_I|HMIN|30
-SET_PARAM|12|TOKEN_I|HMAX|70
+SET_PARAM|11|TOKEN_I|HUMIDITY_RANGE|30,70
 ```
 
 Đặt lịch tưới:
@@ -997,7 +953,7 @@ Controller cần kiểm tra:
 
 - HMIN và HMAX là số hợp lệ.
 - Giá trị độ ẩm nằm trong khoảng 0–100.
-- HMIN phải nhỏ hơn HMAX.
+- HMIN phải nhỏ hơn HMAX. Menu gửi cặp qua `HUMIDITY_RANGE` để tránh lỗi khi một giá trị trung gian vượt ngưỡng cũ.
 - Thời lượng tưới phải lớn hơn 0.
 - Lịch phải đúng format giờ.
 
@@ -1021,6 +977,7 @@ Server và Device Logic vẫn phải kiểm tra lại. Không được chỉ d�
 5. Set watering schedule
 6. Set watering duration
 7. View current configuration
+8. Set HMIN and HMAX together
 0. Back
 ```
 
@@ -1077,9 +1034,9 @@ OK|18|PARAMETER_UPDATED
 Controller phải hiển thị rõ đơn vị:
 
 ```text
-Nitrogen threshold: 20
-Phosphorus threshold: 15
-Potassium threshold: 25
+Nitrogen threshold: 20 mg/kg
+Phosphorus threshold: 15 mg/kg
+Potassium threshold: 25 mg/kg
 
 Concentration: 2.5 g/L
 Volume: 5 L
@@ -1190,138 +1147,26 @@ Thay vì để hai thiết bị tự tạo dữ liệu cảm biến riêng, Cont
 
 ### 13.1. Luồng hoạt động
 
-```text
-              SENSOR
-                 |
-                 | GET_INFO
-                 v
-             CONTROLLER
-                 |
-           Parse Sensor INFO
-                 |
-          Create SensorSnapshot
-                 |
-          +------+------+
-          |             |
-          v             v
-     IRRIGATION      FERTILIZER
-          |             |
-          v             v
-   SENSOR_HUMIDITY  SENSOR_N/P/K
-          |             |
-          v             v
-   Update Snapshot  Update Snapshot
-          |             |
-          v             v
-   Evaluate Auto    Evaluate Auto
-```
+Thread relay duyệt các vườn có Sensor, độc lập với vườn đang chọn. Với mỗi vườn, đọc `GET_INFO` từ session Sensor đã xác thực, kiểm tra nguồn và đủ trường, rồi chuyển mẫu hiện tại tới các session Irrigation/Fertilizer đang kết nối trong cùng vườn. Chỉ thực hiện một lượt relay đang gửi trên mỗi đích. Đích được cấu hình `SENSOR_SOURCE_ID` bằng ID của Sensor trong vườn.
 
-### 13.2. Quy trình
+### 13.2. SensorSnapshot
 
-1. Controller kết nối và xác thực với Sensor.
-2. Gửi `GET_INFO`.
-3. Nhận response `INFO`.
-4. Parse các giá trị cảm biến.
-5. Lưu snapshot mới nhất trong bộ nhớ.
-6. Kết nối và xác thực với Irrigation.
-7. Gửi độ ẩm đất.
-8. Kết nối và xác thực với Fertilizer.
-9. Gửi N, P, K.
-10. Lặp lại theo chu kỳ đã thống nhất.
+Dùng `sensor_snapshot.h` ở file 03, mục 10.4. `LAST_UPDATE` dùng để hiển thị. Relay phân biệt mẫu bằng nguồn và `SAMPLE_ID`, tính tuổi từ `SAMPLE_AGE_SEC` và đồng hồ monotonic của Client theo file 00, mục 3.8.
 
-### 13.3. SensorSnapshot
-
-Đề xuất:
-
-```c
-typedef struct {
-    double humidity;
-
-    double nitrogen;
-    double phosphorus;
-    double potassium;
-
-    time_t timestamp;
-
-    int valid;
-} SensorSnapshot;
-```
-
-Có thể bổ sung nhiệt độ nếu module Sensor hỗ trợ.
-
-### 13.4. Command chuyển tiếp
-
-Đối với Irrigation:
+### 13.3. Request chuyển tiếp
 
 ```text
-SET_PARAM|30|TOKEN_I|SENSOR_HUMIDITY|45
+SET_PARAM|10|TOKEN_I|SENSOR_SAMPLE|DEV-S01,0123456789abcdef0123456789abcdef.1,0,25.5
+SET_PARAM|11|TOKEN_F|SENSOR_SAMPLE|DEV-S01,0123456789abcdef0123456789abcdef.1,0,18,20,16
 ```
 
-Đối với Fertilizer:
+Mỗi request mang cả mẫu cần thiết cho một đích. Key `SENSOR_SAMPLE` dùng riêng cho relay.
 
-```text
-SET_PARAM|31|TOKEN_F|SENSOR_N|30
-SET_PARAM|32|TOKEN_F|SENSOR_P|20
-SET_PARAM|33|TOKEN_F|SENSOR_K|25
-```
+### 13.4. Chu kỳ và retry
 
-Các key:
+Cứ `SENSOR_POLL_INTERVAL_SEC` (5 giây), đọc Sensor nếu session hoạt động. Nếu lượt trước chưa xong thì dời lượt tiếp theo, không chạy song song trên cùng đích. Chỉ thử gửi nếu mẫu hiện tại hợp lệ và còn hạn. Ghi nhận ACK `SAMPLE_ACCEPTED` độc lập cho từng đích. Khi đích mất kết nối hoặc không nhận được ACK, thử lại mẫu hiện tại ở lượt sau khi cả hai đã kết nối; nếu có mẫu mới hơn, gửi mẫu mới. Nếu đích vừa xác thực lại, có thể gửi lại mẫu hiện tại để phục hồi sau khi đích khởi động lại. Đích đang chạy xác nhận mẫu lặp mà không gia hạn hay kích hoạt lại.
 
-```text
-SENSOR_HUMIDITY
-SENSOR_N
-SENSOR_P
-SENSOR_K
-```
-
-là dữ liệu đầu vào nội bộ phục vụ thuật toán tự động, không phải tham số cấu hình thông thường của người dùng.
-
-Người 3 phải thống nhất với Người 1 cách tiếp nhận các key này.
-
-### 13.5. Chu kỳ cập nhật
-
-Controller đọc Sensor mỗi `SENSOR_POLL_INTERVAL_SEC` = 5 giây, nhưng chỉ chuyển tiếp khi có mẫu mới:
-
-```text
-Every 5 seconds:
-    GET_INFO from Sensor
-    Parse latest snapshot
-
-    IF LAST_UPDATE differs from last sent to Irrigation:
-        Send SENSOR_HUMIDITY
-        IF OK: remember LAST_UPDATE for Irrigation
-
-    IF LAST_UPDATE differs from last sent to Fertilizer:
-        Send SENSOR_N, SENSOR_P, SENSOR_K (in this order)
-        IF all OK: remember LAST_UPDATE for Fertilizer
-```
-
-Sensor lấy mẫu mỗi 1–10 phút (mặc định 5), nên phần lớn các lần đọc không phát sinh chuyển tiếp. Không gửi lại cùng một mẫu, vì thiết bị sẽ coi đó là snapshot mới.
-
-Nếu một trong ba lệnh N/P/K lỗi, lần sau gửi lại đủ cả ba.
-
-Không gửi snapshot nếu:
-
-- Response Sensor sai format.
-- Giá trị cảm biến không hợp lệ.
-- Sensor mất kết nối.
-
-Nếu không lấy được snapshot mới, Controller không được tự tạo dữ liệu thay thế.
-
-### 13.6. Xử lý lỗi chuyển tiếp
-
-Nếu Sensor hoạt động nhưng Irrigation hoặc Fertilizer mất kết nối:
-
-- Giữ thông tin snapshot mới nhất trong bộ nhớ.
-- Đánh dấu trạng thái chuyển tiếp thất bại.
-- Thử lại ở chu kỳ sau khi thiết bị đã được kết nối lại.
-- Không làm dừng toàn bộ Controller.
-
-Nếu Sensor mất kết nối:
-
-- Không gửi dữ liệu cũ như dữ liệu mới.
-- Hiển thị cảnh báo cho người dùng.
-- Yêu cầu người dùng kết nối và đăng nhập lại (mục 6.7).
+Khi Sensor không có mẫu hợp lệ hoặc mất kết nối, dừng relay vườn đó, báo trạng thái trên CLI và chờ người dùng đăng nhập lại nếu cần. Thiết bị đích tự hết hạn mẫu cũ.
 
 ---
 
@@ -1583,30 +1428,16 @@ int discover_devices(
 ### 17.2. TCP Client
 
 ```c
-int connect_device(
-    const char *ip,
-    int port
-);
-
-int client_authenticate(
-    int fd,
-    const char *app_id,
-    const char *password,
-    char *token_out,
-    size_t token_capacity
-);
-
-int client_send_request(
-    DeviceSession *session,
-    const char *payload,
-    char *response,
-    size_t response_capacity
-);
-
-void disconnect_device(
-    DeviceSession *session
-);
+int connect_device(const char *ip, int port);
+int client_authenticate(DeviceSession *session, const DeviceRecord *expected,
+                        const char *app_id, const char *password);
+int client_send_request(DeviceSession *session, const char *command,
+                        const char *const args[], size_t arg_count,
+                        char *response, size_t response_capacity);
+void disconnect_device(DeviceSession *session);
 ```
+
+`connect_device()` trả fd hoặc lỗi. `client_authenticate()` xác thực trên fd đã gắn vào session, trả `0` hoặc lỗi âm, giữ đầy đủ metadata `AUTH_OK` nếu khớp thiết bị đích.
 
 ### 17.3. Garden Management
 
@@ -1803,7 +1634,7 @@ Kết quả: Các thiết bị tự động có thể sử dụng cùng một ng
 
 - [ ] Lần đầu chạy tự tạo App ID.
 - [ ] App ID được lưu vào file.
-- [ ] Lần chạy tiếp theo sử dụng lại App ID.
+- [ ] Lần chạy tiếp theo sử dụng lại App ID, file lỗi báo rõ.
 - [ ] App ID không bị tạo lại mỗi lần khởi động bình thường.
 
 ### 20.2. UDP Discovery
@@ -1896,7 +1727,9 @@ Kết quả: Các thiết bị tự động có thể sử dụng cùng một ng
 - [ ] Chuyển được N/P/K tới Fertilizer.
 - [ ] Không chuyển snapshot sai format.
 - [ ] Không coi dữ liệu cũ là dữ liệu mới.
-- [ ] Cùng một `LAST_UPDATE` không bị chuyển tiếp lại sau khi đã gửi thành công.
+- [ ] Chống lặp theo `SAMPLE_ID` và đích. Thử lại khi mất ACK hoặc reconnect mà không làm đích kích hoạt hai lần.
+- [ ] Hai vườn lấy mẫu từ Sensor riêng, kể cả khi đổi vườn đang xem.
+- [ ] CLI, keepalive và relay không đan xen các frame trong một session.
 - [ ] Xử lý được khi Sensor mất kết nối.
 - [ ] Xử lý được khi Irrigation hoặc Fertilizer mất kết nối.
 

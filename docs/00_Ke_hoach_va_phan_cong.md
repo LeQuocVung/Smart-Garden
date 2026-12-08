@@ -212,6 +212,19 @@ Cả nhóm phải sử dụng cùng một protocol. Không tự ý thay đổi t
 
 Protocol Version là phiên bản quy tắc giao tiếp. Nhóm chỉ triển khai Version 1, không cần triển khai Version 2.
 
+Payload và các trường text dùng ASCII in được (`0x20`–`0x7E`). `|` phân cách trường, không có escape. Phải giữ vị trí trường rỗng khi tách và từ chối payload có trường rỗng, sai số trường, byte NUL hoặc ký tự điều khiển. INFO chỉ dùng `=` giữa key/value và `;` giữa các cặp, không có dấu `;` cuối. `=` và `;` không được xuất hiện trong key/value INFO. Dùng `-` cho giá trị vắng mặt tại các vị trí có quy định.
+
+| Trường | Quy tắc |
+|---|---|
+| `app_id` | `APP-` và 1–59 ký tự ASCII chữ, số, `_` hoặc `-`. Controller tạo phần đuôi từ 16 byte ngẫu nhiên viết hex, lưu một lần. Server kiểm tra cú pháp và password, không cần danh sách App ID. |
+| `device_id` | 1–31 ký tự ASCII chữ, số, `_` hoặc `-`. So sánh phân biệt hoa/thường. |
+| `device_name` | 1–63 byte ASCII in được, cho phép khoảng trắng, cấm `\|`. |
+| Password | 1–63 byte ASCII in được, cấm `\|`, giữ nguyên khoảng trắng. |
+| Token | Chính xác 64 chữ số hex thường từ 32 byte ngẫu nhiên. `TOKEN_*` trong ví dụ là ký hiệu thay thế. |
+| Key và action | 1–31 ký tự `A–Z`, `0–9` hoặc `_`, phân biệt hoa/thường. |
+| Value và args | 1–255 byte, theo cú pháp từng lệnh. `MANUAL` chỉ nhận `-` ở trường args trong Version 1. |
+| UDP | Một datagram chứa đúng một payload hợp lệ, tối đa 4096 byte, không thêm NUL hoặc header TCP. |
+
 Cần phân biệt:
 
 - Protocol Version: xác định cấu trúc và quy tắc giao tiếp.
@@ -276,6 +289,8 @@ Quy định:
 6. Discovery không chứa password hoặc token.
 7. Discovery không cho phép điều khiển thiết bị.
 
+Mỗi tiến trình thiết bị đặt `SO_REUSEADDR` trước khi bind UDP `INADDR_ANY:37020` trên Linux. Không bind vào `127.0.0.1` hay yêu cầu `SO_REUSEPORT`. Controller đặt `SO_BROADCAST`, bind `INADDR_ANY:0` và nhận unicast trên chính socket đã gửi broadcast. Kiểm thử bốn tiến trình trên cùng máy, với cổng TCP khác nhau và broadcast của interface LAN.
+
 Controller đặt timeout cho quá trình scan là `DISCOVERY_TIMEOUT_SEC` = 3 giây (mục 3.9), và loại bỏ kết quả trùng lặp theo `device_id`.
 
 ## 3.3. TCP Framing
@@ -315,13 +330,13 @@ Nếu payload có độ dài N byte thì frame được gửi như sau:
 Các hàm dùng chung cần triển khai:
 
 ```c
-int send_all(int fd, const void *buffer, size_t length);
-
-int recv_all(int fd, void *buffer, size_t length);
-
-int send_frame(int fd, const char *payload);
-
-int recv_frame(int fd, char *buffer, size_t capacity);
+int send_all(int fd, const void *buf, size_t len,
+             const struct timespec *deadline);
+int recv_all(int fd, void *buf, size_t len,
+             const struct timespec *deadline);
+int send_frame(int fd, const char *payload, const struct timespec *deadline);
+int recv_frame(int fd, char *buffer, size_t capacity,
+               const struct timespec *deadline);
 ```
 
 Yêu cầu xử lý:
@@ -332,7 +347,8 @@ Yêu cầu xử lý:
 - Phải xử lý timeout theo mục 3.9.
 - Phải kiểm tra length trước khi đọc payload.
 - Từ chối frame có length bằng 0 hoặc vượt giới hạn.
-- Receiver tự thêm `\0` sau khi đọc đủ payload.
+- Buffer nhận tối thiểu `MAX_PAYLOAD_SIZE + 1` (4097 byte) để nhận mọi payload hợp lệ. Chỉ đọc phần payload nếu `capacity > N`, rồi tự ghi `buffer[N] = '\0'`. Frame sai length hoặc không đủ chỗ làm bên nhận đóng kết nối.
+- `framing.h` include `<stddef.h>` và `<time.h>`. `deadline` là mốc tuyệt đối theo `CLOCK_MONOTONIC`, dùng chung cho header, payload, từng lần I/O và mọi lần thử lại sau `EINTR`. Dùng socket non-blocking với `poll()` theo thời gian còn lại. Trả `0` thành công, `-1` lỗi I/O hoặc framing, `-2` peer đóng, `-3` hết hạn.
 - Không dùng `strlen()` trên buffer nhận trước khi đảm bảo chuỗi kết thúc hợp lệ.
 
 ## 3.4. TCP Handshake và Authentication
@@ -392,7 +408,8 @@ Quy định:
 6. Mọi command sau xác thực phải có token hợp lệ.
 7. Token chỉ được chấp nhận trên đúng kết nối đã cấp token.
 8. Khi disconnect, token của phiên đó bị thu hồi.
-9. Khi đổi password, token và các phiên hiện tại bị vô hiệu hóa.
+9. Khi đổi password, lưu password mới bền vững, thu hồi token và gửi phản hồi cuối `OK|<id>|PASSWORD_CHANGED` trước khi đóng connection. Nếu lưu thất bại, giữ password và session cũ.
+10. HELLO sai cấu trúc nhận `ERROR|0|BAD_FORMAT|...`. Password sai nhận `AUTH_FAIL|1|INVALID_CREDENTIALS`. Thiết bị đã có session và HELLO hợp lệ nhận `ERROR|0|DEVICE_BUSY|...`. Sau mọi lỗi trước xác thực, đóng connection.
 
 Token phải được tạo bằng nguồn ngẫu nhiên của hệ điều hành, ví dụ `/dev/urandom` trên Linux. Không sử dụng `rand()` làm cơ chế tạo token bảo mật.
 
@@ -402,7 +419,7 @@ Lưu ý: Password truyền qua TCP thường trong bản mô phỏng LAN chưa p
 
 Sau khi nhận `AUTH_OK`, Client bắt đầu sử dụng Request ID từ `2`.
 
-Request ID tăng dần trong một kết nối TCP.
+Request ID là số thập phân từ 2 đến 4294967295 (`uint32_t`). Server yêu cầu mỗi request hợp lệ về cấu trúc và token có ID lớn hơn ID cuối đã chấp nhận, kể cả request bị logic từ chối. ID không hợp lệ nhận `BAD_FORMAT`. Client đóng và xác thực lại trước khi ID tràn.
 
 Ví dụ:
 
@@ -418,10 +435,10 @@ Server phải trả về đúng Request ID tương ứng.
 Ví dụ:
 
 ```text
-INFO|2|DEV-S01|SENSOR|HUMIDITY=42.5;N=18;P=20;K=16
-OK|3|HMIN_UPDATED
-OK|4|POWER_ON
-OK|5|PUMP_STARTED
+INFO|2|DEV-I01|IRRIGATION|POWER=ON;PUMP_STATE=OFF;AUTO_ENABLED=ON;HMIN=30;HMAX=70;SCHEDULE=06:00,17:30;WATER_DURATION_SEC=10;CURRENT_HUMIDITY=45;SENSOR_DATA_VALID=YES
+OK|3|PARAMETER_UPDATED
+OK|4|POWER_CHANGED
+OK|5|MANUAL_ACTION_COMPLETED
 ```
 
 Request ID không phải Protocol Version.
@@ -434,12 +451,12 @@ Tất cả message dưới đây đều là payload, phải được đóng gói
 
 | Chức năng | Request |
 |---|---|
-| Lấy thông tin | `GET_INFO|<id>|<token>` |
-| Bật thiết bị | `CONTROL|<id>|<token>|POWER|ON` |
-| Tắt thiết bị | `CONTROL|<id>|<token>|POWER|OFF` |
-| Đặt tham số | `SET_PARAM|<id>|<token>|<key>|<value>` |
-| Điều khiển thủ công | `MANUAL|<id>|<token>|<action>|<args>` |
-| Đổi mật khẩu | `CHANGE_PASSWORD|<id>|<token>|<old_password>|<new_password>` |
+| Lấy thông tin | `GET_INFO\|<id>\|<token>` |
+| Bật thiết bị | `CONTROL\|<id>\|<token>\|POWER\|ON` |
+| Tắt thiết bị | `CONTROL\|<id>\|<token>\|POWER\|OFF` |
+| Đặt tham số | `SET_PARAM\|<id>\|<token>\|<key>\|<value>` |
+| Điều khiển thủ công | `MANUAL\|<id>\|<token>\|<action>\|<args>` |
+| Đổi mật khẩu | `CHANGE_PASSWORD\|<id>\|<token>\|<old_password>\|<new_password>` |
 
 Response thành công:
 
@@ -467,12 +484,13 @@ Các mã lỗi:
 | `UNKNOWN_COMMAND` | Command không tồn tại |
 | `UNAUTHORIZED` | Chưa xác thực hoặc token không hợp lệ |
 | `INVALID_ARGUMENT` | Giá trị không hợp lệ |
+| `INVALID_STATE` | Thao tác hợp lệ nhưng trạng thái hiện tại không cho phép, ví dụ thao tác thủ công khi tắt nguồn |
 | `UNSUPPORTED_COMMAND` | Thiết bị không hỗ trợ command |
 | `UNSUPPORTED_VERSION` | Protocol Version không hỗ trợ |
 | `DEVICE_BUSY` | Thiết bị đang có Client khác điều khiển |
 | `INTERNAL_ERROR` | Lỗi xử lý nội bộ |
 
-Nếu message sai định dạng đến mức không đọc được Request ID, Server có thể trả ID `0` rồi đóng kết nối.
+Sau xác thực, `OK` dùng các giá trị cố định `PARAMETER_UPDATED`, `POWER_CHANGED`, `MANUAL_ACTION_COMPLETED`, `PASSWORD_CHANGED` hoặc `SAMPLE_ACCEPTED`. `GET_INFO` thành công trả `INFO`. Nếu không đọc được Request ID hợp lệ, Server trả `ERROR|0|BAD_FORMAT|...` rồi đóng kết nối. Nếu đọc được ID, lỗi cấu trúc hoặc thao tác trả cùng ID. Frame lỗi hoặc hết hạn đóng trực tiếp. Token không hợp lệ nhận `UNAUTHORIZED` rồi đóng kết nối.
 
 ## 3.7. Quy ước tham số theo loại thiết bị
 
@@ -491,7 +509,11 @@ INFO trả về:
 - `P`: hàm lượng Phosphorus (mg/kg).
 - `K`: hàm lượng Potassium (mg/kg).
 - `SAMPLE_INTERVAL_MIN`: chu kỳ lấy mẫu.
-- `LAST_UPDATE`: thời điểm cập nhật gần nhất.
+- `POWER` và `SENSOR_DATA_VALID`: lần lượt là `ON/OFF` và `YES/NO`.
+- `LAST_UPDATE`: thời điểm lấy mẫu, số giây Unix UTC. Client đổi sang giờ địa phương khi hiển thị.
+- `SAMPLE_ID`: ID lần khởi động (32 chữ số hex thường) và số thứ tự `uint64_t` bắt đầu từ 1, ngăn cách bằng dấu chấm. Mỗi lần lấy mẫu thành công tăng số thứ tự.
+- `SAMPLE_AGE_SEC`: số giây từ lúc lấy mẫu đến lúc dựng INFO, đo bằng `CLOCK_MONOTONIC` và làm tròn lên.
+- Khi Sensor tắt nguồn, dừng lấy mẫu và trả `SENSOR_DATA_VALID=NO`. `HUMIDITY`, `N`, `P`, `K`, `LAST_UPDATE`, `SAMPLE_ID` và `SAMPLE_AGE_SEC` nhận `-`. Khi bật lại, lấy mẫu ngay và cấp ID mới. Sensor hỗ trợ `GET_INFO`, `CONTROL POWER` và cấu hình chu kỳ, trả `UNSUPPORTED_COMMAND` cho `MANUAL`.
 
 ### Irrigation
 
@@ -501,6 +523,7 @@ Các tham số:
 |---|---|---|
 | `HMIN` | Float | Ngưỡng độ ẩm thấp |
 | `HMAX` | Float | Ngưỡng độ ẩm cao |
+| `HUMIDITY_RANGE` | `hmin,hmax` | Ghi cả hai ngưỡng trong cùng một `SET_PARAM` |
 | `SCHEDULE` | String | Danh sách giờ tưới |
 | `WATER_DURATION_SEC` | Integer | Thời lượng tưới |
 | `AUTO_ENABLED` | ON/OFF | Bật/tắt tự động |
@@ -516,6 +539,8 @@ SCHEDULE sử dụng định dạng:
 ```text
 06:00,17:30
 ```
+
+`SET_PARAM|<id>|<token>|HUMIDITY_RANGE|80,90` cập nhật cả cặp trong một lần kiểm tra và lưu. Khi chỉ cập nhật `HMIN` hoặc `HMAX`, kiểm tra cặp với giá trị ngưỡng còn lại hiện tại.
 
 Manual action:
 
@@ -537,9 +562,8 @@ Các tham số:
 
 Điều kiện:
 
-- NMIN, PMIN, KMIN không âm.
-- CONCENTRATION_G_PER_L > 0.
-- VOLUME_L > 0.
+- `N`, `P`, `K` và `NMIN`, `PMIN`, `KMIN` trong `[0,1000]` mg/kg. Đây là miền mô phỏng.
+- `CONCENTRATION_G_PER_L` trong `(0,1000]` g/L và `VOLUME_L` trong `(0,1000]` L.
 
 Khối lượng phân mô phỏng:
 
@@ -569,6 +593,8 @@ Ví dụ:
 18:00-22:00
 ```
 
+`POWER_WATT` trong `(0,10000]` W. Lịch đèn nhận một khoảng `HH:MM-HH:MM`, đầu bao gồm và cuối loại trừ, cho phép qua nửa đêm, hai mốc phải khác nhau. Lịch tưới nhận 1–10 mốc `HH:MM` phân cách bằng dấu phẩy, không trùng. Giờ từ `00:00` đến `23:59`, dùng múi giờ cục bộ của thiết bị. Các số thập phân dùng dấu chấm, không có phần mũ, khoảng trắng, NaN hoặc Inf. Các số nguyên dùng chữ số thập phân và phải chuyển đổi được trong miền đã quy định.
+
 Manual action:
 
 - `LIGHT_ON`
@@ -576,43 +602,23 @@ Manual action:
 
 ## 3.8. Chia sẻ dữ liệu Sensor
 
-Đây là quy ước quan trọng để tránh dữ liệu giữa các thiết bị không nhất quán.
+Mỗi vườn có tối đa một Sensor, và một Device ID chỉ thuộc một vườn trong cùng Controller. Controller chỉ chuyển tiếp từ Sensor của vườn tới Irrigation/Fertilizer trong vườn đó, dù CLI đang chọn vườn nào. Đích phải có `SENSOR_SOURCE_ID` trùng Sensor trong file khởi tạo, mặc định `-` để tắt đầu vào relay. Đổi nguồn cần sửa file và khởi động lại đích. Một vườn chưa có Sensor vẫn có thể điều khiển thủ công. Nếu gỡ hoặc mất kết nối Sensor, relay dừng và mẫu cuối trên đích tự hết hạn.
 
-Trong phiên bản đầu, Controller đóng vai trò chuyển tiếp dữ liệu sensor.
+Controller lấy mẫu qua `GET_INFO`, kiểm tra `SENSOR_DATA_VALID=YES` và các trường mẫu, rồi gửi một `SET_PARAM` với key `SENSOR_SAMPLE` tới mỗi thiết bị đích. Mỗi payload chứa giá trị trọn vẹn cho đích.
 
-Luồng xử lý:
-
-1. Controller kết nối Sensor.
-2. Controller gửi `GET_INFO`.
-3. Sensor trả về độ ẩm và NPK mới nhất.
-4. Controller lưu snapshot dữ liệu vừa nhận.
-5. Controller kết nối Irrigation và gửi giá trị độ ẩm.
-6. Controller kết nối Fertilizer và gửi N, P, K.
-7. Các thiết bị sử dụng snapshot nhận được để thực hiện logic tự động.
-
-Các key truyền dữ liệu:
+| Thiết bị | Giá trị của `SENSOR_SAMPLE` |
+|---|---|
+| Irrigation | `source_id,sample_id,sample_age_sec,humidity` |
+| Fertilizer | `source_id,sample_id,sample_age_sec,n,p,k` |
 
 ```text
-SENSOR_HUMIDITY
-SENSOR_N
-SENSOR_P
-SENSOR_K
+SET_PARAM|10|TOKEN_I|SENSOR_SAMPLE|DEV-S01,0123456789abcdef0123456789abcdef.1,0,25.5
+SET_PARAM|11|TOKEN_F|SENSOR_SAMPLE|DEV-S01,0123456789abcdef0123456789abcdef.1,0,18,20,16
 ```
 
-Ví dụ:
+`sample_age_sec` là `SAMPLE_AGE_SEC` trong INFO cộng thời gian chờ tại Controller (giây monotonic, làm tròn lên từ lúc bắt đầu request GET_INFO đến lúc dựng lệnh relay). Controller bỏ mẫu khi tuổi đạt `SENSOR_FRESH_SEC`. Đích kiểm tra đúng nguồn, đủ trường, kiểu và miền giá trị rồi cập nhật toàn bộ mẫu dưới mutex. Hạn tại đích là thời điểm monotonic nhận lệnh cộng `SENSOR_FRESH_SEC - sample_age_sec`. Mẫu hết hạn bị từ chối với `INVALID_ARGUMENT`.
 
-```text
-SET_PARAM|10|TOKEN_I|SENSOR_HUMIDITY|25.5
-SET_PARAM|11|TOKEN_F|SENSOR_N|18
-SET_PARAM|12|TOKEN_F|SENSOR_P|20
-SET_PARAM|13|TOKEN_F|SENSOR_K|16
-```
-
-Irrigation và Fertilizer phải lưu snapshot mới nhất.
-
-Không để từng thiết bị tự sinh một bộ dữ liệu sensor riêng vì sẽ gây ra tình trạng độ ẩm và NPK không nhất quán.
-
-Mỗi snapshot chỉ được đánh giá một lần để tránh kích hoạt tưới/bón liên tục.
+Controller ghi nhận ACK theo cặp nguồn–đích và chỉ gửi mẫu mới hơn hoặc thử lại mẫu chưa có ACK ở chu kỳ sau. Chỉ giữ mẫu mới nhất từ lần `GET_INFO` thành công của chu kỳ hiện tại. Đích lưu ID mẫu đã chấp nhận qua các lần reconnect cho tới khi tiến trình đích dừng. Bản lặp của mẫu hiện tại trả lại `OK|<id>|SAMPLE_ACCEPTED` và giữ nguyên hạn, dữ liệu và tác vụ đã chạy. Cùng ID nhưng giá trị đo khác, hoặc số thứ tự thấp hơn trong cùng lần chạy Sensor, nhận `INVALID_ARGUMENT`. Controller chuyển sang ID lần chạy mới chỉ sau khi đọc trực tiếp `GET_INFO` từ Sensor và luôn gửi tuần tự với từng đích. Mẫu đã chấp nhận chỉ được đánh giá theo ngưỡng một lần. Lịch tưới có thể đọc lại độ ẩm còn hạn tại mỗi mốc lịch.
 
 ## 3.9. Timeout và thông số thời gian (bảng chuẩn)
 
@@ -622,12 +628,12 @@ Mỗi snapshot chỉ được đánh giá một lần để tránh kích hoạt 
 |---|---:|---|---|
 | `DISCOVERY_TIMEOUT_SEC` | 3 giây | Client | Tổng thời gian chờ response sau khi gửi DISCOVER; hết hạn thì kết thúc quét |
 | `CONNECT_TIMEOUT_SEC` | 3 giây | Client | Chờ TCP connect; hết hạn thì đóng socket, báo lỗi |
-| `HELLO_TIMEOUT_SEC` | 5 giây | Server | Chờ bắt đầu nhận HELLO sau khi accept; hết hạn thì đóng kết nối |
-| `IO_TIMEOUT_SEC` | 5 giây | Cả hai | Giới hạn mỗi lần `recv()`/`send()` bị chặn khi đang truyền frame; Client cũng dùng để chờ response. Hết hạn thì đóng kết nối |
-| `SESSION_IDLE_TIMEOUT_SEC` | 60 giây | Server | Sau AUTH_OK không nhận request mới thì thu hồi token, đóng kết nối |
+| `HELLO_TIMEOUT_SEC` | 5 giây | Server | Nhận trọn frame HELLO trong 5 giây tính từ `accept()`, kể cả thời gian chờ worker. Hết hạn thì đóng kết nối |
+| `IO_TIMEOUT_SEC` | 5 giây | Cả hai | Client dùng một deadline chung từ lúc bắt đầu gửi đến khi nhận đủ response, kể cả HELLO. Server dùng một deadline cho frame request sau khi socket có dữ liệu và một deadline riêng khi gửi response. Hết hạn thì đóng kết nối |
+| `SESSION_IDLE_TIMEOUT_SEC` | 60 giây | Server | Chờ byte đầu tiên của request tiếp theo, tính từ khi gửi xong `AUTH_OK` hoặc response trước. Hết hạn thì thu hồi token, đóng kết nối |
 | `KEEPALIVE_INTERVAL_SEC` | 20 giây | Client | Session không gửi request nào trong khoảng này thì gửi `GET_INFO` để giữ kết nối |
 | `SENSOR_POLL_INTERVAL_SEC` | 5 giây | Client | Chu kỳ đọc Sensor để phát hiện mẫu mới |
-| `SENSOR_FRESH_SEC` | 660 giây | Irrigation, Fertilizer | Thời hạn của snapshot, tính từ lúc thiết bị nhận |
+| `SENSOR_FRESH_SEC` | 660 giây | Irrigation, Fertilizer | Tuổi tối đa tính từ lúc Sensor lấy mẫu, theo mục 3.8 |
 | `SCHEDULER_TICK_SEC` | 1 giây | Thiết bị | Chu kỳ kiểm tra timer và lịch |
 | `MANUAL_OVERRIDE_SEC` | 60 giây | Thiết bị | Thời gian tự động và lịch không được ghi đè lệnh thủ công |
 | `FERTILIZE_DURATION_SEC` | 5 giây | Fertilizer | Thời lượng một chu kỳ bón mô phỏng |
@@ -638,11 +644,11 @@ Tham số người dùng cấu hình:
 | Key | Mặc định | Miền hợp lệ |
 |---|---:|---|
 | `SAMPLE_INTERVAL_MIN` | 5 phút | Số nguyên 1–10 |
-| `WATER_DURATION_SEC` | 10 giây | Số nguyên lớn hơn 0 |
+| `WATER_DURATION_SEC` | 10 giây | Số nguyên 1–86400 |
 
 Quy tắc kèm theo:
 
-1. Controller đọc Sensor mỗi 5 giây nhưng **chỉ chuyển tiếp khi `LAST_UPDATE` thay đổi** (mẫu mới). Mỗi thiết bị đích nhận thành công một mẫu đúng một lần; gửi lỗi thì thử lại ở chu kỳ sau.
+1. Controller đọc từng Sensor theo chu kỳ 5 giây và theo dõi ACK theo `SAMPLE_ID`, độc lập cho mỗi đích.
 2. `SENSOR_FRESH_SEC` bằng chu kỳ lấy mẫu lớn nhất (10 phút) cộng 60 giây dự phòng, nên dữ liệu không hết hạn giữa hai lần lấy mẫu bình thường.
 3. Timeout và thời lượng đo bằng `CLOCK_MONOTONIC`. Lịch tưới, lịch đèn và timestamp trong log dùng giờ hệ thống.
 4. Không dùng `sleep()` dài để chờ hết thời lượng.
@@ -686,7 +692,7 @@ Trong phiên bản đầu, mỗi thiết bị chỉ phục vụ một Client đi
 Nếu có Client thứ hai kết nối khi thiết bị đang được sử dụng:
 
 - Thiết bị từ chối kết nối điều khiển.
-- Trả về lỗi `DEVICE_BUSY` nếu có thể xử lý request phù hợp.
+- Trả `ERROR|0|DEVICE_BUSY|...` sau HELLO hợp lệ. Khi hết chỗ trong hàng đợi worker, đóng socket mới ngay.
 - Khi Client hiện tại disconnect, thiết bị cho phép Client mới kết nối.
 
 Không cần triển khai quản lý nhiều session đồng thời trên cùng một thiết bị trong bản đầu.
@@ -702,6 +708,8 @@ Không cần triển khai quản lý nhiều session đồng thời trên cùng 
 
 ## 4.5. Chính sách điều khiển thủ công và tự động
 
+`POWER OFF` dừng lấy mẫu hoặc cơ cấu, hủy timer của cơ cấu và override, vẫn cho phép truy vấn/cấu hình qua mạng. `MANUAL` trên thiết bị có hỗ trợ nhưng tắt nguồn trả `INVALID_STATE`. Timer và `POWER OFF` luôn có hiệu lực trong override. Bật lại không đánh giá lại mẫu đã dùng.
+
 **Irrigation**
 
 - Khi `AUTO_ENABLED=OFF`, scheduler không tự tưới.
@@ -709,7 +717,7 @@ Không cần triển khai quản lý nhiều session đồng thời trên cùng 
 - Khi độ ẩm `< HMIN`, yêu cầu tưới.
 - Tại thời điểm lịch, chỉ tưới nếu độ ẩm `<= HMAX`.
 - Hai điều kiện phải gọi chung một hàm bắt đầu tưới.
-- Không được để hai chu trình tưới chạy đồng thời.
+- Không được để hai chu trình tưới chạy đồng thời. Bơm tự tắt sau `WATER_DURATION_SEC` kể cả bật thủ công. `PUMP_ON` không kéo dài chu kỳ đang chạy. Override vẫn khóa lệnh tự động đủ 60 giây, kể cả khi bơm đã tự tắt. Khi mẫu hết hạn, dừng bơm do ngưỡng hoặc lịch, vẫn giữ timer của chu kỳ thủ công.
 
 **Fertilizer**
 
@@ -723,6 +731,18 @@ Không cần triển khai quản lý nhiều session đồng thời trên cùng 
 - Khi `SCHEDULE_ENABLED=OFF`, scheduler không điều khiển đèn theo lịch.
 - Manual ON/OFF ghi đè trạng thái lịch trong `MANUAL_OVERRIDE_SEC` = 60 giây.
 - Sau đó scheduler trở lại điều khiển theo lịch.
+
+---
+
+## 4.6. Đọc và lưu cấu hình
+
+Lệnh chạy là `./device_simulator <file cấu hình>`. Người 1 đọc đường dẫn và metadata khởi động (`DEVICE_ID`, `DEVICE_TYPE`, `DEVICE_NAME`, `TCP_PORT`, `PASSWORD` ban đầu), kiểm tra trước khi mở socket và truyền đường dẫn gốc cùng `data/devices/<device_id>/settings.conf` vào `device_logic_init`. Mọi đường dẫn `data/`, `config/`, `logs/` tính từ thư mục làm việc của chương trình.
+
+Người 3 tải theo thứ tự mặc định → tham số trong file khởi động → tham số runtime trong `settings.conf`. Tệp runtime chứa cấu hình nghiệp vụ, không chứa trạng thái tạm, mật khẩu hoặc token. Nếu file runtime bị lỗi, bỏ cả lớp override, ghi log và dùng cấu hình khởi động hợp lệ. File khởi động bắt buộc và giá trị sai trong file này làm khởi động thất bại. `SENSOR_SOURCE_ID` chỉ đọc từ file khởi động.
+
+Người 1 quản lý mật khẩu hiện hành trong `data/devices/<device_id>/password.conf` với quyền `0600`. Chỉ khi file chưa tồn tại mới lấy `PASSWORD` từ file khởi động. Nếu file mật khẩu tồn tại nhưng lỗi đọc hoặc sai cấu trúc, dừng khởi động và báo lỗi. Client lưu danh tính và vườn riêng dưới `data/`, không trộn với `data/devices/`.
+
+Khi đổi một thiết lập hoặc password, kiểm tra trước rồi ghi file tạm trong cùng thư mục và `rename()` sang file chính. Nếu ghi, đóng file hoặc rename thất bại, giữ giá trị hiện hành và trả `INTERNAL_ERROR`. Chỉ sau khi thay file thành công mới cập nhật trạng thái trong bộ nhớ. Dùng mutex bao cả giao dịch cấu hình, không giữ mutex khi gửi hoặc nhận dữ liệu mạng.
 
 ---
 
@@ -877,7 +897,7 @@ Các file phụ trách chính:
 ```text
 include/
     garden.h
-    client.h
+    tcp_client.h
 
 src/client/
     main.c
@@ -914,16 +934,19 @@ Các file phụ trách chính:
 
 ```text
 include/
-    device.h
+    device_state.h
     device_logic.h
 
 src/device_logic/
-    device.c
+    device_logic.c
+    device_state.c
     sensor.c
     irrigation.c
     fertilizer.c
     light.c
-    scheduler.c
+    automatic_controller.c
+
+src/common/
     logger.c
 ```
 
@@ -971,7 +994,7 @@ Header này chứa:
 - Device type.
 - Command code.
 - Error code.
-- Các prototype framing.
+- Khai báo framing ở `framing.h`, do Người 1 sở hữu.
 - Các hằng số chung.
 
 Ví dụ định hướng:
@@ -991,69 +1014,28 @@ typedef enum {
 
 Các giá trị thực tế phải được cả nhóm thống nhất và chỉ định nghĩa một lần.
 
-## 7.2. device.h
+## 7.2. device_state.h
 
-Người 3 chịu trách nhiệm.
-
-Header này chứa cấu trúc trạng thái và thông tin thiết bị.
-
-Ví dụ định hướng:
-
-```c
-typedef struct {
-    float humidity;
-    float nitrogen;
-    float phosphorus;
-    float potassium;
-    time_t last_update;
-} SensorSnapshot;
-```
-
-```c
-typedef struct {
-    char device_id[32];
-    char device_name[64];
-    DeviceType type;
-
-    int enabled;
-
-    pthread_mutex_t lock;
-
-    SensorSnapshot sensor_data;
-
-    /* Các trạng thái và tham số riêng của thiết bị */
-} DeviceContext;
-```
-
-Đây chỉ là cấu trúc định hướng. Người 3 cần hoàn thiện các trường cho từng loại thiết bị và thống nhất với Người 1 trước khi tích hợp.
+Người 3 giữ `DeviceState` trong `device_state.h`, dùng `DeviceType` và các giới hạn từ `protocol.h`. `device_logic.c` giữ một context riêng cho mỗi tiến trình, gồm trạng thái thiết bị, mutex, snapshot và cấu hình theo loại thiết bị. `sensor_snapshot.h` là nơi duy nhất định nghĩa `SensorSnapshot` (xem file 03, mục 10.4).
 
 ## 7.3. device_logic.h
 
-Người 3 chịu trách nhiệm.
-
-Header này định nghĩa API nghiệp vụ để Người 1 gọi từ Dispatcher.
-
-Ví dụ định hướng:
+Người 3 cung cấp API dưới đây. Mọi hàm trả `int` dùng mã kết quả ở file 01, mục 7.4. `init` chạy trước khi tạo các thread, `cleanup` chạy sau khi join.
 
 ```c
-int device_get_info(DeviceContext *ctx,
-                    char *buffer,
-                    size_t capacity);
-
-int device_set_param(DeviceContext *ctx,
-                     const char *key,
-                     const char *value);
-
-int device_control(DeviceContext *ctx,
-                   const char *action,
-                   const char *value);
-
-int device_manual_action(DeviceContext *ctx,
-                         const char *action,
-                         const char *args);
+int device_logic_init(DeviceType type, const char *config_path,
+                      const char *settings_path);
+int device_logic_get_info(char *buffer, size_t capacity);
+int device_logic_set_power(int enabled);
+int device_logic_set_param(const char *key, const char *value);
+int device_logic_manual(const char *action, const char *args);
+void device_logic_update(void);
+void device_logic_cleanup(void);
 ```
 
-Không để Người 1 truy cập trực tiếp các trường nội bộ nếu có thể gọi qua API.
+`device_logic_get_info` chỉ ghi chuỗi `KEY=VALUE;KEY=VALUE` kèm NUL vào buffer đã cấp. Trả lỗi nếu không đủ chỗ, không dùng dữ liệu bị cắt. Dispatcher ghép `INFO|<id>|<device_id>|<device_type>|` trước phần này và kiểm tra giới hạn payload. Danh sách key chính thức ở file 03, mục 14.
+
+`device_logic_set_param("SENSOR_SAMPLE", value)` nhận mẫu và cập nhật dữ liệu tạm; các tham số còn lại được xử lý theo quy tắc lưu cấu hình. API công khai tự giữ mutex nghiệp vụ; Dispatcher không giữ mutex này khi gọi.
 
 ## 7.4. Client interface
 
@@ -1080,11 +1062,12 @@ garden-system/
 |
 |-- include/
 |   |-- protocol.h
-|   |-- common.h
-|   |-- device.h
+|   |-- framing.h
+|   |-- device_state.h
+|   |-- sensor_snapshot.h
 |   |-- device_logic.h
 |   |-- garden.h
-|   |-- client.h
+|   |-- tcp_client.h
 |
 |-- src/
 |   |
@@ -1101,12 +1084,13 @@ garden-system/
 |   |   |-- dispatcher.c
 |   |
 |   |-- device_logic/
-|   |   |-- device.c
+|   |   |-- device_logic.c
+|   |   |-- device_state.c
 |   |   |-- sensor.c
 |   |   |-- irrigation.c
 |   |   |-- fertilizer.c
 |   |   |-- light.c
-|   |   |-- scheduler.c
+|   |   |-- automatic_controller.c
 |   |
 |   |-- client/
 |       |-- main.c
@@ -1227,7 +1211,7 @@ Nếu Thread Pool gây khó khăn khi tích hợp, có thể dùng thread-per-co
 **Mốc 1: Chốt interface**
 
 - Người 1 hoàn thành `protocol.h`.
-- Người 3 hoàn thành bản đầu `device.h` và `device_logic.h`.
+- Người 3 hoàn thành bản đầu `device_state.h` và `device_logic.h`.
 - Người 2 thống nhất cách dùng protocol phía Client.
 
 Cả nhóm phải review các header này trước khi code song song.
@@ -1251,7 +1235,7 @@ Cả nhóm phải review các header này trước khi code song song.
 - Bốn loại thiết bị khởi tạo được.
 - GET_INFO hoạt động.
 - SET_PARAM hoạt động.
-- MANUAL hoạt động.
+- MANUAL hoạt động với Irrigation, Fertilizer và Light.
 
 **Mốc 5: Integration**
 
@@ -1277,14 +1261,9 @@ Cả nhóm phải review các header này trước khi code song song.
 
 ## 11.2. Authentication
 
-1. Chọn một thiết bị.
-2. Kết nối TCP.
-3. Nhập password đúng.
-4. Nhận AUTH_OK và token.
-5. Thử password sai.
-6. Chứng minh Server từ chối.
-7. Ngắt kết nối.
-8. Kết nối lại và nhận token mới.
+1. Chọn một thiết bị và nhập password sai trước khi mở kết nối. Xác nhận nhận `AUTH_FAIL` và socket đóng.
+2. Nhập password đúng trước khi kết nối lại. Xác nhận `AUTH_OK` và metadata khớp thiết bị đã chọn.
+3. Ngắt kết nối, đăng nhập lại và xác nhận token mới khác token cũ trong kiểm thử có kiểm soát. Giao diện và log chỉ hiện kết quả xác thực.
 
 ## 11.3. Device information
 
@@ -1304,23 +1283,23 @@ Cả nhóm phải review các header này trước khi code song song.
 6. Thay đổi công suất đèn.
 7. Thay đổi lịch đèn.
 
-## 11.5. Manual Control
+## 11.5. Automatic Control
 
-1. Bật/tắt thiết bị.
-2. Bật/tắt bơm.
-3. Bón phân thủ công.
-4. Bật/tắt đèn.
-5. Kiểm tra trạng thái sau khi điều khiển.
-
-## 11.6. Automatic Control
-
-1. Sensor tạo dữ liệu mới.
+1. Đăng nhập Sensor và hai thiết bị đích. Chạy Sensor với fixture ở file 03, mục 4.5. Chuẩn bị ngưỡng và bật tự động trước khi kết nối relay, chạy phần này trước demo MANUAL hoặc đợi override hết hạn.
 2. Controller đọc dữ liệu.
 3. Controller chuyển dữ liệu sang Irrigation và Fertilizer.
 4. Nếu độ ẩm dưới HMIN, Irrigation tự tưới.
 5. Nếu N/P/K thấp hơn ngưỡng, Fertilizer tự bón.
 6. Light bật/tắt theo lịch.
 7. Kiểm tra log của từng thiết bị.
+
+## 11.6. Manual Control
+
+1. Bật/tắt thiết bị.
+2. Bật/tắt bơm.
+3. Bón phân thủ công.
+4. Bật/tắt đèn.
+5. Kiểm tra trạng thái sau khi điều khiển.
 
 ## 11.7. Security và disconnect
 
@@ -1478,14 +1457,14 @@ person3-device-logic
 - Không commit file log lớn.
 - Không sửa module của thành viên khác nếu chưa trao đổi.
 - Mỗi module phải có hướng dẫn build/run.
-- Luôn giữ nhánh main ở trạng thái build được.
+- Trước khi merge, build sạch và chạy kiểm thử của module thay đổi. Thay đổi header hoặc giao thức phải chạy smoke test qua Client và Server cho luồng bị ảnh hưởng. Sau khi tích hợp, chạy thêm discovery bốn tiến trình, xác thực, GET_INFO, một lệnh điều khiển và một relay lặp mẫu.
 
 ## 16.3. Thứ tự tích hợp
 
 ```text
 1. protocol.h
        |
-2. device.h / device_logic.h
+2. device_state.h / device_logic.h
        |
 3. Server skeleton
        |
