@@ -10,11 +10,14 @@
 #include <unistd.h>
 
 #define APP_ID_PATH "data/app_id.conf"
+#define APP_ID_PREFIX "APP-"
+#define APP_ID_PREFIX_LEN (sizeof APP_ID_PREFIX - 1)
+#define LEGACY_APP_ID_MAX_LEN 36
 
 static int read_identity(char output[APP_ID_CAPACITY])
 {
     FILE *file = fopen(APP_ID_PATH, "rb");
-    char data[APP_ID_CAPACITY + 2];
+    char data[LEGACY_APP_ID_MAX_LEN + 3];
     if (file == NULL) {
         return -1;
     }
@@ -31,23 +34,28 @@ static int read_identity(char output[APP_ID_CAPACITY])
             --size;
         }
     }
-    if (size < 12 || size >= APP_ID_CAPACITY || memcmp(data, "APP-", 4) != 0 ||
+    if (size < APP_ID_PREFIX_LEN + 8 || size > LEGACY_APP_ID_MAX_LEN ||
+        memcmp(data, APP_ID_PREFIX, APP_ID_PREFIX_LEN) != 0 ||
         memchr(data, '\0', size) != NULL) {
         errno = EINVAL;
         return -1;
     }
     data[size] = '\0';
-    if (strspn(data + 4, "0123456789abcdefABCDEF") != size - 4) {
+    if (strspn(data + APP_ID_PREFIX_LEN, "0123456789abcdefABCDEF") !=
+        size - APP_ID_PREFIX_LEN) {
         errno = EINVAL;
         return -1;
     }
-    memcpy(output, data, size + 1);
+    /* Derive the same shorter wire ID on every launch without replacing a legacy file. */
+    size_t copied = size < APP_ID_CAPACITY ? size : APP_ID_CAPACITY - 1;
+    memcpy(output, data, copied);
+    output[copied] = '\0';
     return 0;
 }
 
 static int generate_identity(char output[APP_ID_CAPACITY])
 {
-    unsigned char random_bytes[16];
+    unsigned char random_bytes[(APP_ID_CAPACITY - APP_ID_PREFIX_LEN - 1) / 2];
     static const char hex[] = "0123456789ABCDEF";
     FILE *random = fopen("/dev/urandom", "rb");
     if (random == NULL) {
@@ -59,12 +67,12 @@ static int generate_identity(char output[APP_ID_CAPACITY])
         return -1;
     }
 
-    memcpy(output, "APP-", 4);
+    memcpy(output, APP_ID_PREFIX, APP_ID_PREFIX_LEN);
     for (size_t i = 0; i < sizeof random_bytes; ++i) {
-        output[4 + i * 2] = hex[random_bytes[i] >> 4];
-        output[5 + i * 2] = hex[random_bytes[i] & 15];
+        output[APP_ID_PREFIX_LEN + i * 2] = hex[random_bytes[i] >> 4];
+        output[APP_ID_PREFIX_LEN + i * 2 + 1] = hex[random_bytes[i] & 15];
     }
-    output[APP_ID_CAPACITY - 1] = '\0';
+    output[APP_ID_PREFIX_LEN + sizeof random_bytes * 2] = '\0';
     return 0;
 }
 

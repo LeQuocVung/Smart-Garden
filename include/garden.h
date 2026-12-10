@@ -9,9 +9,9 @@
 #define MAX_DEVICES_PER_GARDEN 100
 
 typedef struct {
-    char device_id[MAX_DEVICE_ID_LENGTH + 1];
+    char device_id[MAX_DEVICE_ID_LEN];
     DeviceType type;
-    char device_name[MAX_DEVICE_NAME_LENGTH + 1];
+    char device_name[MAX_DEVICE_NAME_LEN];
     char ip_address[16];
     int tcp_port;
 } DeviceRecord;
