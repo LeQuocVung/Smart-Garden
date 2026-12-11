@@ -33,7 +33,39 @@ int device_logic_init(const DeviceConfig *config) {
 
 int device_logic_get_info(char *buffer, size_t capacity) {
     if (!buffer || capacity == 0) return -1;
-    snprintf(buffer, capacity, "POWER=OFF;STATUS=MOCK_DATA"); // Sẽ nâng cấp sau
+    
+    buffer[0] = '\0'; // Đảm bảo chuỗi rỗng ban đầu
+
+    if (g_config.type == DEVICE_SENSOR) {
+        SensorData data;
+        if (sensor_get_data(&data) != 0) {
+            return -3; // Lỗi nội bộ
+        }
+
+        // Tạo chuỗi theo đúng định dạng Protocol
+        snprintf(buffer, capacity, 
+            "HUMIDITY=%.1f;N=%.1f;P=%.1f;K=%.1f;SAMPLE_INTERVAL_MIN=%d;LAST_UPDATE=%ld", 
+            data.humidity, 
+            data.nitrogen, 
+            data.phosphorus, 
+            data.potassium, 
+            data.sample_interval_min,
+            (long)data.last_update
+        );
+    } 
+    else if (g_config.type == DEVICE_IRRIGATION) {
+        // Sẽ làm ở bước sau
+        snprintf(buffer, capacity, "POWER=OFF");
+    }
+    else if (g_config.type == DEVICE_FERTILIZER) {
+        // Sẽ làm ở bước sau
+        snprintf(buffer, capacity, "POWER=OFF");
+    }
+    else if (g_config.type == DEVICE_LIGHT) {
+        // Sẽ làm ở bước sau
+        snprintf(buffer, capacity, "POWER=OFF");
+    }
+
     return 0;
 }
 
