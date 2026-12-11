@@ -2,6 +2,7 @@
 #include "logger.h"
 #include "sensor.h"
 #include "irrigation.h"
+#include "fertilizer.h" // Thêm include này
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -21,7 +22,7 @@ int device_logic_init(const DeviceConfig *config) {
             irrigation_init();
             break;
         case DEVICE_FERTILIZER:
-            // TODO: fertilizer_init();
+            fertilizer_init(); // Thêm dòng này
             break;
         case DEVICE_LIGHT:
             // TODO: light_init();
@@ -49,10 +50,10 @@ int device_logic_get_info(char *buffer, size_t capacity) {
         );
     } 
     else if (g_config.type == DEVICE_IRRIGATION) {
-        irrigation_get_info(buffer, capacity); // Đã xóa dòng ghi đè bị lỗi
+        irrigation_get_info(buffer, capacity);
     }
     else if (g_config.type == DEVICE_FERTILIZER) {
-        snprintf(buffer, capacity, "POWER=OFF");
+        fertilizer_get_info(buffer, capacity); // Gọi hàm lấy info của Fertilizer
     }
     else if (g_config.type == DEVICE_LIGHT) {
         snprintf(buffer, capacity, "POWER=OFF");
@@ -64,6 +65,7 @@ int device_logic_get_info(char *buffer, size_t capacity) {
 int device_logic_set_power(int enabled) {
     log_event(g_config.device_id, "COMMAND", "SET_POWER", enabled ? "ON" : "OFF");
     if (g_config.type == DEVICE_IRRIGATION) return irrigation_set_power(enabled);
+    if (g_config.type == DEVICE_FERTILIZER) return fertilizer_set_power(enabled); // Thêm dòng này
     return 0;
 }
 
@@ -76,6 +78,8 @@ int device_logic_set_param(const char *key, const char *value) {
     }
     if (g_config.type == DEVICE_IRRIGATION) 
         return irrigation_set_param(key, value);
+    if (g_config.type == DEVICE_FERTILIZER) 
+        return fertilizer_set_param(key, value); // Thêm dòng này
     
     return -2; 
 }
@@ -84,12 +88,16 @@ int device_logic_manual(const char *action, const char *argument) {
     (void)argument;
     if (g_config.type == DEVICE_IRRIGATION) 
         return irrigation_manual(action);
+    if (g_config.type == DEVICE_FERTILIZER) 
+        return fertilizer_manual(action); // Thêm dòng này
     return -2;
 }
 
 int device_logic_apply_snapshot(const SensorSnapshot *sample) {
     if (g_config.type == DEVICE_IRRIGATION) 
         return irrigation_apply_snapshot(sample);
+    if (g_config.type == DEVICE_FERTILIZER) 
+        return fertilizer_apply_snapshot(sample); // Thêm dòng này
     return -1;
 }
 
@@ -99,6 +107,8 @@ void device_logic_update(void) {
     }
     if (g_config.type == DEVICE_IRRIGATION) 
         irrigation_update();
+    if (g_config.type == DEVICE_FERTILIZER) 
+        fertilizer_update(); // Thêm dòng này
 }
 
 void device_logic_cleanup(void) {
