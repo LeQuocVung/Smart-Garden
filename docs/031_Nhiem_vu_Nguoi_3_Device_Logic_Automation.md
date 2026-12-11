@@ -132,7 +132,7 @@ Ví dụ khi Irrigation nhận dữ liệu cảm biến:
 ```text
 CONTROLLER
     |
-    | SET_PARAM|30|TOKEN_I|SENSOR_SAMPLE|DEV-S01,abc123.1,2,45
+    | SET_PARAM|30|TOKEN_I|SENSOR_HUMIDITY|45
     |
     v
 DEVICE SERVER
@@ -193,10 +193,15 @@ Yêu cầu thiết kế:
 Đề xuất:
 
 ```c
-#ifndef DEVICE_STATE_H
-#define DEVICE_STATE_H
+#ifndef DEVICE_LOGIC_H
+#define DEVICE_LOGIC_H
 
-#include "protocol.h"
+typedef enum {
+    DEVICE_SENSOR,
+    DEVICE_IRRIGATION,
+    DEVICE_FERTILIZER,
+    DEVICE_LIGHT
+} DeviceType;
 
 typedef struct {
     char device_id[64];
@@ -236,7 +241,7 @@ Thiết bị có thể đang bật nguồn nhưng cơ cấu hoạt động bên 
 Đề xuất:
 
 ```c
-int device_logic_init(const DeviceConfig *config);
+int device_logic_init(void);
 
 int device_logic_get_info(
     char *buffer,
@@ -255,14 +260,12 @@ int device_logic_manual(
     const char *argument
 );
 
-int device_logic_apply_snapshot(const SensorSnapshot *sample);
-
 void device_logic_update(void);
 
 void device_logic_cleanup(void);
 ```
 
-`DeviceConfig` cung cấp loại thiết bị, đường dẫn khởi động và đường dẫn lưu tham số. API tự bảo vệ trạng thái dùng chung; mã kết quả theo file 01, mục 7.4.
+Các API này là định hướng. Có thể tách thành API riêng cho từng loại thiết bị.
 
 **Yêu cầu:** Người 3 phải thống nhất với Người 1 cách gọi các hàm này từ Device Server trước khi triển khai.
 
@@ -279,9 +282,9 @@ Các thông số cần mô phỏng:
 | Thông số | Ý nghĩa | Đơn vị |
 |---|---|---|
 | `HUMIDITY` | Độ ẩm đất | % |
-| `N` | Nitrogen | mg/kg (mô phỏng) |
-| `P` | Phosphorus | mg/kg (mô phỏng) |
-| `K` | Potassium | mg/kg (mô phỏng) |
+| `N` | Nitrogen | Theo thang đo mô phỏng |
+| `P` | Phosphorus | Theo thang đo mô phỏng |
+| `K` | Potassium | Theo thang đo mô phỏng |
 | `SAMPLE_INTERVAL_MIN` | Chu kỳ lấy mẫu | Phút |
 
 Các giá trị N, P, K sử dụng cùng thang đo với các ngưỡng mà thiết bị Fertilizer sử dụng.
@@ -432,16 +435,14 @@ Khi Device Server gọi API lấy thông tin, Sensor trả dữ liệu hiện t�
 Ví dụ nội dung:
 
 ```text
-POWER=ON
-SENSOR_DATA_VALID=YES
+DEVICE_ID=DEV-S01
+DEVICE_TYPE=SENSOR
 HUMIDITY=45
 N=30
 P=20
 K=25
 SAMPLE_INTERVAL_MIN=5
-LAST_UPDATE=1796821200
-SAMPLE_ID=abc123.1
-SAMPLE_AGE_SEC=2
+LAST_UPDATE=10:30:00
 ```
 
 Device Server chịu trách nhiệm chuyển dữ liệu này thành response theo protocol đã thống nhất.
@@ -504,8 +505,8 @@ typedef struct {
 } IrrigationTime;
 
 typedef struct {
-    double hmin;
-    double hmax;
+    int hmin;
+    int hmax;
 
     int water_duration_sec;
 
@@ -553,7 +554,19 @@ AUTO_ENABLED = OFF
 
 ### 5.4. Thuật toán tưới nước tự động
 
-Irrigation nhận độ ẩm qua `SENSOR_SAMPLE` và chỉ xét ngưỡng với mẫu mới còn hạn. Xem file 00, mục 3.8.
+Irrigation nhận dữ liệu độ ẩm từ Controller thông qua:
+
+```text
+SET_PARAM|<request_id>|<token>|SENSOR_HUMIDITY|<value>
+```
+
+Ví dụ:
+
+```text
+SET_PARAM|30|TOKEN_I|SENSOR_HUMIDITY|25
+```
+
+Sau khi nhận dữ liệu, Device Logic cập nhật giá trị độ ẩm hiện tại.
 
 Thuật toán:
 
@@ -664,6 +677,8 @@ Máy bơm bật bằng bất kỳ cách nào (tự động, lịch, thủ công)
 Ví dụ:
 
 ```text
+DEVICE_ID=DEV-I01
+DEVICE_TYPE=IRRIGATION
 
 POWER=ON
 PUMP_STATE=OFF
@@ -690,7 +705,10 @@ int irrigation_set_param(
     const char *value
 );
 
-int irrigation_update_sensor(const SensorSnapshot *sample);
+int irrigation_update_sensor(
+    double humidity,
+    time_t timestamp
+);
 
 int irrigation_manual(
     const char *action
@@ -767,9 +785,9 @@ typedef struct {
 
 | Parameter | Ý nghĩa | Đơn vị |
 |---|---|---|
-| `NMIN` | Ngưỡng Nitrogen tối thiểu | mg/kg |
-| `PMIN` | Ngưỡng Phosphorus tối thiểu | mg/kg |
-| `KMIN` | Ngưỡng Potassium tối thiểu | mg/kg |
+| `NMIN` | Ngưỡng Nitrogen tối thiểu | Theo thang đo Sensor |
+| `PMIN` | Ngưỡng Phosphorus tối thiểu | Theo thang đo Sensor |
+| `KMIN` | Ngưỡng Potassium tối thiểu | Theo thang đo Sensor |
 | `CONCENTRATION_G_PER_L` | Nồng độ phân bón | g/L |
 | `VOLUME_L` | Thể tích dung dịch | L |
 | `AUTO_ENABLED` | Bật/tắt chế độ tự động | ON/OFF |
@@ -789,7 +807,25 @@ AUTO_ENABLED = OFF
 
 ### 6.4. Nhận dữ liệu cảm biến
 
-Cập nhật đồng thời N, P, K từ một `SENSOR_SAMPLE`. Từ chối mẫu thiếu trường và giữ nguyên snapshot cũ.
+Fertilizer nhận dữ liệu N, P, K từ Controller thông qua các command:
+
+```text
+SET_PARAM|<request_id>|<token>|SENSOR_N|<value>
+SET_PARAM|<request_id>|<token>|SENSOR_P|<value>
+SET_PARAM|<request_id>|<token>|SENSOR_K|<value>
+```
+
+Ví dụ:
+
+```text
+SET_PARAM|31|TOKEN_F|SENSOR_N|30
+SET_PARAM|32|TOKEN_F|SENSOR_P|20
+SET_PARAM|33|TOKEN_F|SENSOR_K|25
+```
+
+Các giá trị nhận được phải được kiểm tra trước khi cập nhật.
+
+Nên lưu thời điểm nhận snapshot để xác định dữ liệu còn mới hay đã quá cũ.
 
 ### 6.5. Thuật toán bón phân tự động
 
@@ -828,7 +864,7 @@ Tuy nhiên, không nên bón liên tục mỗi lần vòng lặp cập nhật ch
 
 Tham số nội bộ: mỗi chu kỳ bón kéo dài `FERTILIZE_DURATION_SEC` = 5 giây, sau đó nghỉ `FERTILIZER_COOLDOWN_SEC` = 60 giây.
 
-Snapshot hợp lệ được xét một lần. Mẫu đến lúc đang bón, cooldown hoặc override không được để dành để bón sau.
+Snapshot được đánh giá một lần, sau khi nhận đủ `SENSOR_N`, `SENSOR_P`, `SENSOR_K` (gửi theo thứ tự này, trong vòng `IO_TIMEOUT_SEC` = 5 giây kể từ `SENSOR_N`). Bộ dữ liệu thiếu thì bỏ qua. Snapshot đến trong lúc đang bón, nghỉ hoặc override không được để dành để bón sau.
 
 ### 6.6. Tính khối lượng phân bón
 
@@ -880,13 +916,15 @@ Khi nhận lệnh:
 6. Tính khối lượng phân bón.
 7. Cập nhật trạng thái và thời điểm bón gần nhất.
 
-Không được thực hiện bón phân liên tục nếu Controller gửi lặp lại request. Lệnh `FERTILIZE` đến khi đang bón hoặc đang trong thời gian nghỉ bị từ chối; Server trả `ERROR|<id>|INVALID_STATE|Fertilizer is busy or cooling down`.
+Không được thực hiện bón phân liên tục nếu Controller gửi lặp lại request. Lệnh `FERTILIZE` đến khi đang bón hoặc đang trong thời gian nghỉ bị từ chối; Server trả `ERROR|<id>|INVALID_ARGUMENT|Fertilizer is busy or cooling down`.
 
 ### 6.8. GET_INFO
 
 Ví dụ:
 
 ```text
+DEVICE_ID=DEV-F01
+DEVICE_TYPE=FERTILIZER
 
 POWER=ON
 FERTILIZING=NO
@@ -916,7 +954,12 @@ int fertilizer_set_param(
     const char *value
 );
 
-int fertilizer_update_sensor(const SensorSnapshot *sample);
+int fertilizer_update_sensor(
+    double nitrogen,
+    double phosphorus,
+    double potassium,
+    time_t timestamp
+);
 
 int fertilizer_manual(
     const char *action
@@ -1070,6 +1113,8 @@ Thời gian override là `MANUAL_OVERRIDE_SEC` = 60 giây.
 Ví dụ:
 
 ```text
+DEVICE_ID=DEV-L01
+DEVICE_TYPE=LIGHT
 
 POWER=ON
 LIGHT_STATE=ON
@@ -1151,7 +1196,7 @@ Khi bật nguồn:
 
 Khi tắt nguồn:
 
-- Cập nhật `power_on = 0`. Sensor dừng lấy mẫu; khi bật lại lấy mẫu mới. Sensor không hỗ trợ MANUAL.
+- Cập nhật `power_on = 0`.
 - Dừng máy bơm.
 - Dừng hoạt động bón phân.
 - Tắt đèn.
@@ -1160,7 +1205,9 @@ Khi tắt nguồn:
 ### 8.3. API
 
 ```c
-int device_logic_set_power(int enabled);
+int device_set_power(int enabled);
+
+int device_get_power(void);
 ```
 
 Các hàm này có thể được triển khai riêng cho từng loại thiết bị nếu cấu trúc nội bộ khác nhau.
@@ -1185,9 +1232,9 @@ Controller có thể kiểm tra dữ liệu trước khi gửi, nhưng Device Lo
 | Irrigation | `WATER_DURATION_SEC` | Lớn hơn 0 |
 | Irrigation | `SCHEDULE` | Đúng format giờ |
 | Irrigation | `AUTO_ENABLED` | ON hoặc OFF |
-| Fertilizer | `NMIN` | 0–1000 mg/kg |
-| Fertilizer | `PMIN` | 0–1000 mg/kg |
-| Fertilizer | `KMIN` | 0–1000 mg/kg |
+| Fertilizer | `NMIN` | Không âm |
+| Fertilizer | `PMIN` | Không âm |
+| Fertilizer | `KMIN` | Không âm |
 | Fertilizer | `CONCENTRATION_G_PER_L` | Lớn hơn 0 |
 | Fertilizer | `VOLUME_L` | Lớn hơn 0 |
 | Fertilizer | `AUTO_ENABLED` | ON hoặc OFF |
@@ -1195,7 +1242,7 @@ Controller có thể kiểm tra dữ liệu trước khi gửi, nhưng Device Lo
 | Light | `SCHEDULE` | Đúng format giờ |
 | Light | `SCHEDULE_ENABLED` | ON hoặc OFF |
 
-Miền N/P/K và các ngưỡng NMIN/PMIN/KMIN là 0–1000 mg/kg theo file 00, mục 3.7.
+Các giá trị giới hạn tối đa của N, P, K, công suất và thể tích cần được nhóm thống nhất.
 
 ### 9.3. Cập nhật cấu hình an toàn
 
@@ -1208,7 +1255,7 @@ HMIN = 30
 HMAX = 70
 ```
 
-Nếu `HMIN = 80` trong khi HMAX bằng 70, từ chối. Dùng `HUMIDITY_RANGE|80,90` để thay cả cặp trong cùng lần kiểm tra và lưu.
+Nếu Controller gửi `HMIN = 80` trong khi HMAX vẫn bằng 70, Device Logic phải từ chối cập nhật hoặc yêu cầu cập nhật đồng thời cả hai tham số.
 
 Không được để cấu hình cuối cùng rơi vào trạng thái:
 
@@ -1243,17 +1290,63 @@ Controller chịu trách nhiệm lấy dữ liệu từ Sensor và chuyển ti�
 
 Người 3 chịu trách nhiệm tiếp nhận và sử dụng snapshot được chuyển tới.
 
-### 10.2. Mẫu cảm biến
+### 10.2. Các key thống nhất
 
-Dùng `SENSOR_SAMPLE` theo file 00, mục 3.8. Người 1 parse payload thành `SensorSnapshot`; Người 3 kiểm tra nguồn, miền giá trị, tuổi mẫu và ID trùng trước khi cập nhật.
+Đối với Irrigation:
+
+```text
+SENSOR_HUMIDITY
+```
+
+Đối với Fertilizer:
+
+```text
+SENSOR_N
+SENSOR_P
+SENSOR_K
+```
+
+Ví dụ:
+
+```text
+SET_PARAM|30|TOKEN_I|SENSOR_HUMIDITY|45
+
+SET_PARAM|31|TOKEN_F|SENSOR_N|30
+SET_PARAM|32|TOKEN_F|SENSOR_P|20
+SET_PARAM|33|TOKEN_F|SENSOR_K|25
+```
 
 ### 10.3. Kiểm tra dữ liệu
 
-Tuổi mẫu tối đa `SENSOR_FRESH_SEC` tính từ lúc Sensor lấy mẫu. Mẫu lặp không gia hạn. Khi mẫu hết hạn, ngừng tự động dựa trên mẫu và dừng bơm đang chạy do tự động hoặc lịch.
+Irrigation cần kiểm tra:
+
+```text
+0 <= HUMIDITY <= 100
+```
+
+Fertilizer cần kiểm tra:
+
+```text
+N >= 0
+P >= 0
+K >= 0
+```
+
+Ngoài giá trị, cần lưu thời điểm nhận dữ liệu.
+
+Nếu dữ liệu quá cũ:
+
+- Đánh dấu snapshot không còn hợp lệ.
+- Không tiếp tục sử dụng dữ liệu cũ để kích hoạt tự động.
+- Dừng hoặc đưa thiết bị về trạng thái an toàn theo chính sách đã thống nhất.
+
+Freshness timeout là `SENSOR_FRESH_SEC` = 660 giây, tính từ lúc thiết bị nhận dữ liệu. Controller chỉ chuyển tiếp khi Sensor có mẫu mới (tối đa 10 phút một lần), nên không được đặt giá trị này ngắn hơn chu kỳ lấy mẫu.
+
+Khi snapshot hết hạn, máy bơm đang chạy do tự động hoặc lịch phải tắt; thao tác thủ công không phụ thuộc snapshot.
 
 ### 10.4. Cấu trúc SensorSnapshot
 
-Định nghĩa dùng chung trong `sensor_snapshot.h`:
+Đề xuất dùng chung:
 
 ```c
 #ifndef SENSOR_SNAPSHOT_H
@@ -1262,14 +1355,14 @@ Tuổi mẫu tối đa `SENSOR_FRESH_SEC` tính từ lúc Sensor lấy mẫu. M�
 #include <time.h>
 
 typedef struct {
-    char source_id[32];
-    char sample_id[54];
     double humidity;
+
     double nitrogen;
     double phosphorus;
     double potassium;
+
     time_t timestamp;
-    unsigned int age_sec;
+
     int valid;
 } SensorSnapshot;
 
@@ -1281,9 +1374,17 @@ Controller có thể dùng cùng cấu trúc để lưu snapshot. Device Logic c
 ### 10.5. API
 
 ```c
-int irrigation_update_sensor(const SensorSnapshot *sample);
+int irrigation_update_sensor(
+    double humidity,
+    time_t timestamp
+);
 
-int fertilizer_update_sensor(const SensorSnapshot *sample);
+int fertilizer_update_sensor(
+    double nitrogen,
+    double phosphorus,
+    double potassium,
+    time_t timestamp
+);
 ```
 
 ---
@@ -1470,7 +1571,22 @@ Ví dụ:
 
 ### 13.2. Cấu trúc thư mục
 
-Dùng file khởi động trong `config/` và file override `data/devices/<device_id>/settings.conf`. Thứ tự đọc và trách nhiệm lưu theo file 00, mục 4.6.
+Đề xuất:
+
+```text
+data/
+    DEV-S01/
+        sensor.conf
+
+    DEV-I01/
+        irrigation.conf
+
+    DEV-F01/
+        fertilizer.conf
+
+    DEV-L01/
+        light.conf
+```
 
 ### 13.3. Ví dụ file cấu hình Irrigation
 
@@ -1505,7 +1621,7 @@ SCHEDULE_ENABLED=ON
 
 - Đọc cấu hình khi khởi động.
 - Kiểm tra dữ liệu trước khi sử dụng.
-- Nếu file runtime chưa có, dùng cấu hình nền đã đọc từ file khởi động.
+- Nếu file không tồn tại, sử dụng cấu hình mặc định.
 - Nếu file lỗi, không làm chương trình crash.
 - Lưu cấu hình sau khi cập nhật thành công.
 - Không lưu password hoặc token trong file cấu hình Device Logic.
@@ -1527,21 +1643,21 @@ Device Logic phải cung cấp dữ liệu thực tế đang được mô phỏn
 ### 14.2. Thông tin Sensor
 
 ```text
-POWER=ON
-SENSOR_DATA_VALID=YES
+DEVICE_ID=DEV-S01
+DEVICE_TYPE=SENSOR
 HUMIDITY=45
 N=30
 P=20
 K=25
 SAMPLE_INTERVAL_MIN=5
-LAST_UPDATE=1796821200
-SAMPLE_ID=abc123.1
-SAMPLE_AGE_SEC=2
+LAST_UPDATE=10:30:00
 ```
 
 ### 14.3. Thông tin Irrigation
 
 ```text
+DEVICE_ID=DEV-I01
+DEVICE_TYPE=IRRIGATION
 
 POWER=ON
 PUMP_STATE=OFF
@@ -1560,6 +1676,8 @@ SENSOR_DATA_VALID=YES
 ### 14.4. Thông tin Fertilizer
 
 ```text
+DEVICE_ID=DEV-F01
+DEVICE_TYPE=FERTILIZER
 
 POWER=ON
 FERTILIZING=NO
@@ -1582,6 +1700,8 @@ FERTILIZER_MASS_G=12.5
 ### 14.5. Thông tin Light
 
 ```text
+DEVICE_ID=DEV-L01
+DEVICE_TYPE=LIGHT
 
 POWER=ON
 LIGHT_STATE=OFF
@@ -1592,7 +1712,7 @@ SCHEDULE_ENABLED=ON
 SCHEDULE=18:00-22:00
 ```
 
-Các khối trên liệt kê trường theo từng dòng để dễ đọc. `device_logic_get_info()` chỉ trả `KEY=VALUE;KEY=VALUE` kèm NUL. Server tự ghép Request ID, Device ID và Device Type vào vỏ INFO.
+Device Logic có thể trả dữ liệu theo cấu trúc hoặc buffer nội bộ. Device Server chịu trách nhiệm chuyển đổi sang format `INFO` theo protocol.
 
 ---
 
@@ -1632,7 +1752,7 @@ SET_PARAM|11|TOKEN_I|AUTO_ENABLED|ON
 Đối với dữ liệu cảm biến:
 
 ```text
-SET_PARAM|30|TOKEN_I|SENSOR_SAMPLE|DEV-S01,abc123.1,2,45
+SET_PARAM|30|TOKEN_I|SENSOR_HUMIDITY|45
 ```
 
 Device Logic phải phân biệt:
@@ -1796,7 +1916,7 @@ Phụ trách:
 ### 17.1. API chung
 
 ```c
-int device_logic_init(const DeviceConfig *config);
+int device_logic_init(void);
 
 int device_logic_get_info(
     char *buffer,
@@ -1814,8 +1934,6 @@ int device_logic_manual(
     const char *action,
     const char *argument
 );
-
-int device_logic_apply_snapshot(const SensorSnapshot *sample);
 
 void device_logic_update(void);
 
@@ -1846,7 +1964,10 @@ int irrigation_set_param(
     const char *value
 );
 
-int irrigation_update_sensor(const SensorSnapshot *sample);
+int irrigation_update_sensor(
+    double humidity,
+    time_t timestamp
+);
 
 int irrigation_manual(
     const char *action
@@ -1872,7 +1993,12 @@ int fertilizer_set_param(
     const char *value
 );
 
-int fertilizer_update_sensor(const SensorSnapshot *sample);
+int fertilizer_update_sensor(
+    double nitrogen,
+    double phosphorus,
+    double potassium,
+    time_t timestamp
+);
 
 int fertilizer_manual(
     const char *action
@@ -2100,7 +2226,7 @@ Kết quả: Hệ thống hoạt động đồng bộ giữa Controller và các
 - [ ] Từ chối HMIN không hợp lệ.
 - [ ] Từ chối HMAX không hợp lệ.
 - [ ] Từ chối cấu hình HMIN >= HMAX.
-- [ ] Nhận được độ ẩm qua SENSOR_SAMPLE.
+- [ ] Nhận được SENSOR_HUMIDITY.
 - [ ] Độ ẩm dưới HMIN làm bật máy bơm khi đủ điều kiện.
 - [ ] Độ ẩm đạt HMAX làm tắt máy bơm.
 - [ ] Độ ẩm nằm giữa hai ngưỡng giữ trạng thái.
@@ -2123,7 +2249,9 @@ Kết quả: Hệ thống hoạt động đồng bộ giữa Controller và các
 - [ ] Cập nhật nồng độ.
 - [ ] Cập nhật thể tích.
 - [ ] Từ chối giá trị âm.
-- [ ] Nhận đồng thời N/P/K qua SENSOR_SAMPLE và xử lý đúng mẫu lặp.
+- [ ] Nhận được SENSOR_N.
+- [ ] Nhận được SENSOR_P.
+- [ ] Nhận được SENSOR_K.
 - [ ] Dữ liệu không hợp lệ không kích hoạt tự động.
 - [ ] Dữ liệu quá cũ không kích hoạt tự động.
 - [ ] Phát hiện nhu cầu bón khi N/P/K thấp hơn ngưỡng.
@@ -2187,7 +2315,7 @@ Người 3 cần phối hợp với Người 1 và Người 2 để thực hiệ
 
 ### Bước 1: Khởi động các Device Simulator
 
-Chạy mỗi lệnh trong một terminal riêng. Trong demo tự động, khởi động Sensor sau khi hai thiết bị đích đã cấu hình xong.
+Chạy mỗi lệnh trong một terminal riêng:
 
 ```text
 ./device_simulator config/sensor.conf
@@ -2200,7 +2328,7 @@ Các thiết bị khởi tạo trạng thái và đọc cấu hình.
 
 ### Bước 2: Kiểm tra Sensor
 
-Dùng fixture cố định 25% → 75%, chu kỳ 1 phút. Chuẩn bị cấu hình và đăng nhập hai thiết bị đích trước khi lấy mẫu đầu. Mẫu đầu:
+Sensor sinh dữ liệu ban đầu:
 
 ```text
 HUMIDITY = 25
@@ -2218,7 +2346,7 @@ Controller gửi `GET_INFO` và nhận dữ liệu.
 ```text
 HMIN = 30
 HMAX = 70
-WATER_DURATION_SEC = 90
+WATER_DURATION_SEC = 10
 AUTO_ENABLED = ON
 ```
 
@@ -2227,7 +2355,7 @@ AUTO_ENABLED = ON
 Controller gửi:
 
 ```text
-Mẫu độ ẩm = 25%
+SENSOR_HUMIDITY = 25
 ```
 
 Irrigation nhận dữ liệu và đánh giá:
@@ -2244,12 +2372,10 @@ PUMP_STATE = ON
 
 ### Bước 5: Kiểm tra điều kiện dừng tưới
 
-Giá trị 90 giây ở bước 3 dành cho demo, để mẫu sau đến trước timer. Ghi nhận log dừng do HMAX.
-
 Controller chuyển tiếp dữ liệu mới:
 
 ```text
-Mẫu độ ẩm = 75%, SAMPLE_ID mới
+SENSOR_HUMIDITY = 75
 ```
 
 Irrigation đánh giá:
@@ -2284,7 +2410,9 @@ AUTO_ENABLED = ON
 Controller gửi:
 
 ```text
-Mẫu N/P/K = 15/10/20 mg/kg
+SENSOR_N = 15
+SENSOR_P = 10
+SENSOR_K = 20
 ```
 
 Fertilizer đánh giá:

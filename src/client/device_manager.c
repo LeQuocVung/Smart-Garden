@@ -5,11 +5,10 @@
 
 struct DeviceConnection {
     char id[MAX_DEVICE_ID_LEN];
-    DeviceSession session;
+    ClientSession session;
     struct DeviceConnection *next;
     char ack_source[MAX_DEVICE_ID_LEN];
-    char ack_sample[54];
-    unsigned long ack_generation;
+    char ack_sample[32];
 };
 
 int device_manager_init(DeviceManager *manager)
@@ -58,7 +57,7 @@ static DeviceConnection *find_connection(DeviceManager *manager, const char *id,
     return connection;
 }
 
-DeviceSession *device_manager_session(DeviceManager *manager, const char *device_id, int create)
+ClientSession *device_manager_session(DeviceManager *manager, const char *device_id, int create)
 {
     DeviceConnection *connection = find_connection(manager, device_id, create);
     return connection == NULL ? NULL : &connection->session;
@@ -66,7 +65,7 @@ DeviceSession *device_manager_session(DeviceManager *manager, const char *device
 
 void device_manager_disconnect(DeviceManager *manager, const char *device_id)
 {
-    DeviceSession *session = device_manager_session(manager, device_id, 0);
+    ClientSession *session = device_manager_session(manager, device_id, 0);
     if (session != NULL) {
         disconnect_device(session);
     }
@@ -83,23 +82,21 @@ void device_manager_keepalive(DeviceManager *manager, const atomic_bool *stop)
 }
 
 int device_manager_sample_acked(DeviceManager *manager, const char *device_id,
-                                const char *source_id, const char *sample_id,
-                                unsigned long generation)
+                                const char *source_id, const char *last_update)
 {
     DeviceConnection *connection = find_connection(manager, device_id, 0);
-    return connection != NULL && connection->ack_generation == generation &&
+    return connection != NULL &&
            strcmp(connection->ack_source, source_id) == 0 &&
-           strcmp(connection->ack_sample, sample_id) == 0;
+           strcmp(connection->ack_sample, last_update) == 0;
 }
 
 void device_manager_ack_sample(DeviceManager *manager, const char *device_id, const char *source_id,
-                               const char *sample_id, unsigned long generation)
+                               const char *last_update)
 {
     DeviceConnection *connection = find_connection(manager, device_id, 0);
     if (connection != NULL && strlen(source_id) < sizeof connection->ack_source &&
-        strlen(sample_id) < sizeof connection->ack_sample) {
+        strlen(last_update) < sizeof connection->ack_sample) {
         strcpy(connection->ack_source, source_id);
-        strcpy(connection->ack_sample, sample_id);
-        connection->ack_generation = generation;
+        strcpy(connection->ack_sample, last_update);
     }
 }

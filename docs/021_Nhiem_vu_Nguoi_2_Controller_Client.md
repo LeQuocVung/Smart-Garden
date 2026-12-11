@@ -211,7 +211,7 @@ Người dùng có thể:
 
 Một Controller có thể quản lý nhiều vườn.
 
-Mỗi Device ID thuộc tối đa một vườn, mỗi vườn có tối đa một Sensor.
+Một thiết bị có thể được thêm vào vườn theo chính sách mà nhóm thống nhất. Trong phiên bản đầu, nên tránh thêm cùng một Device ID nhiều lần vào một vườn.
 
 ### 4.2. Cấu trúc dữ liệu
 
@@ -288,7 +288,7 @@ Yêu cầu:
 
 - Kiểm tra giới hạn số lượng vườn.
 - Kiểm tra giới hạn số lượng thiết bị.
-- Kiểm tra trùng Device ID trên tất cả vườn và giới hạn một Sensor khi thêm hoặc nạp dữ liệu.
+- Không cho phép thêm trùng Device ID trong cùng một vườn.
 - Kiểm tra Garden ID trước khi thao tác.
 - Kiểm tra dữ liệu đầu vào.
 - Cập nhật dữ liệu lưu trữ sau khi thay đổi.
@@ -498,10 +498,13 @@ Quy trình:
 Người 2 phải sử dụng các hàm framing đã thống nhất với Người 1:
 
 ```c
-int send_frame(int fd, const char *payload, const struct timespec *deadline);
+int send_frame(int fd, const char *payload);
 
-int recv_frame(int fd, char *buffer, size_t capacity,
-               const struct timespec *deadline);
+int recv_frame(
+    int fd,
+    char *buffer,
+    size_t capacity
+);
 ```
 
 Không tự xây dựng framing khác.
@@ -514,7 +517,7 @@ Format frame:
 
 Header 4 byte sử dụng Network Byte Order.
 
-Payload tối đa 4096 byte, buffer nhận 4097 byte.
+Payload tối đa 4096 bytes.
 
 ### 6.3. Authentication Request
 
@@ -572,8 +575,8 @@ typedef struct {
 
 Sau khi nhận `AUTH_OK`:
 
-- Đối chiếu version, Device ID và loại thiết bị trong AUTH_OK với thiết bị được chọn. Lệch thì đóng phiên.
-- Lưu token trong bộ nhớ và đánh dấu session đã xác thực.
+- Lưu token trong bộ nhớ.
+- Đánh dấu session đã xác thực.
 - Khởi tạo Request ID tiếp theo.
 - Cho phép gửi command.
 
@@ -619,7 +622,7 @@ Quy tắc:
 
 - Nhập password **trước** khi gọi `connect()`, vì Server chỉ chờ HELLO 5 giây.
 - Keepalive và Sensor Relay chạy trên thread nền để không bị dừng khi CLI đang chờ người dùng nhập.
-- Mutex session bao cả cấp ID, gắn token, gửi và nhận response, hoặc đóng socket. CLI, keepalive và relay dùng chung đường gửi.
+- Mỗi session có một mutex, bảo đảm tại một thời điểm chỉ có một request và Request ID tăng đúng thứ tự.
 - Request bị timeout có thể đã được thiết bị thực hiện. Không tự gửi lại `MANUAL` hoặc `CHANGE_PASSWORD`.
 - Mất session thì không tự đăng nhập lại; thông báo để người dùng kết nối và nhập password.
 
@@ -654,7 +657,7 @@ Không cần triển khai nhiều request đồng thời trên cùng TCP connect
 ```c
 int client_send_request(
     DeviceSession *session,
-    const ClientCommand *command,
+    const char *payload,
     char *response,
     size_t response_capacity
 );
@@ -669,7 +672,7 @@ Chức năng:
 5. Kiểm tra response.
 6. Trả response cho module gọi.
 
-`ClientCommand` gồm mã lệnh và tham số nghiệp vụ. `client_send_request()` tự gắn Request ID và token, kiểm tra ID phản hồi.
+Có thể thiết kế hàm tạo request riêng để tự động gắn Request ID và token.
 
 ### 7.3. Phân loại response
 
@@ -736,7 +739,7 @@ Hiển thị các trường được Sensor cung cấp:
 - P.
 - K.
 - Thời điểm cập nhật.
-- Chu kỳ lấy mẫu. Dùng `SENSOR_DATA_VALID`, `SAMPLE_ID` và `SAMPLE_AGE_SEC` cho relay; đổi `LAST_UPDATE` sang giờ cục bộ khi hiển thị.
+- Chu kỳ lấy mẫu.
 
 Ví dụ:
 
@@ -966,7 +969,8 @@ SET_PARAM|10|TOKEN_I|AUTO_ENABLED|OFF
 Đặt ngưỡng độ ẩm:
 
 ```text
-SET_PARAM|11|TOKEN_I|HUMIDITY_RANGE|30,70
+SET_PARAM|11|TOKEN_I|HMIN|30
+SET_PARAM|12|TOKEN_I|HMAX|70
 ```
 
 Đặt lịch tưới:
@@ -1017,7 +1021,6 @@ Server và Device Logic vẫn phải kiểm tra lại. Không được chỉ d�
 5. Set watering schedule
 6. Set watering duration
 7. View current configuration
-8. Set both humidity thresholds
 0. Back
 ```
 
@@ -1187,11 +1190,138 @@ Thay vì để hai thiết bị tự tạo dữ liệu cảm biến riêng, Cont
 
 ### 13.1. Luồng hoạt động
 
-Đọc `GET_INFO` cho Sensor của từng vườn. Dùng `SensorSnapshot` từ `sensor_snapshot.h` và chuyển tiếp `SENSOR_SAMPLE` nguyên khối tới Irrigation/Fertilizer cùng vườn. Cú pháp, tuổi mẫu và ACK theo file 00, mục 3.8.
+```text
+              SENSOR
+                 |
+                 | GET_INFO
+                 v
+             CONTROLLER
+                 |
+           Parse Sensor INFO
+                 |
+          Create SensorSnapshot
+                 |
+          +------+------+
+          |             |
+          v             v
+     IRRIGATION      FERTILIZER
+          |             |
+          v             v
+   SENSOR_HUMIDITY  SENSOR_N/P/K
+          |             |
+          v             v
+   Update Snapshot  Update Snapshot
+          |             |
+          v             v
+   Evaluate Auto    Evaluate Auto
+```
 
-### 13.2. Retry và mất kết nối
+### 13.2. Quy trình
 
-Theo dõi ACK riêng cho từng đích. Chỉ thử lại mẫu hiện tại còn hạn nếu chưa có ACK. Khi Sensor mất kết nối hoặc báo dữ liệu không hợp lệ, dừng relay vườn đó. Khi đích mất kết nối, tiếp tục sau khi người dùng đăng nhập lại. Vườn đang chọn trong CLI không ảnh hưởng relay các vườn khác.
+1. Controller kết nối và xác thực với Sensor.
+2. Gửi `GET_INFO`.
+3. Nhận response `INFO`.
+4. Parse các giá trị cảm biến.
+5. Lưu snapshot mới nhất trong bộ nhớ.
+6. Kết nối và xác thực với Irrigation.
+7. Gửi độ ẩm đất.
+8. Kết nối và xác thực với Fertilizer.
+9. Gửi N, P, K.
+10. Lặp lại theo chu kỳ đã thống nhất.
+
+### 13.3. SensorSnapshot
+
+Đề xuất:
+
+```c
+typedef struct {
+    double humidity;
+
+    double nitrogen;
+    double phosphorus;
+    double potassium;
+
+    time_t timestamp;
+
+    int valid;
+} SensorSnapshot;
+```
+
+Có thể bổ sung nhiệt độ nếu module Sensor hỗ trợ.
+
+### 13.4. Command chuyển tiếp
+
+Đối với Irrigation:
+
+```text
+SET_PARAM|30|TOKEN_I|SENSOR_HUMIDITY|45
+```
+
+Đối với Fertilizer:
+
+```text
+SET_PARAM|31|TOKEN_F|SENSOR_N|30
+SET_PARAM|32|TOKEN_F|SENSOR_P|20
+SET_PARAM|33|TOKEN_F|SENSOR_K|25
+```
+
+Các key:
+
+```text
+SENSOR_HUMIDITY
+SENSOR_N
+SENSOR_P
+SENSOR_K
+```
+
+là dữ liệu đầu vào nội bộ phục vụ thuật toán tự động, không phải tham số cấu hình thông thường của người dùng.
+
+Người 3 phải thống nhất với Người 1 cách tiếp nhận các key này.
+
+### 13.5. Chu kỳ cập nhật
+
+Controller đọc Sensor mỗi `SENSOR_POLL_INTERVAL_SEC` = 5 giây, nhưng chỉ chuyển tiếp khi có mẫu mới:
+
+```text
+Every 5 seconds:
+    GET_INFO from Sensor
+    Parse latest snapshot
+
+    IF LAST_UPDATE differs from last sent to Irrigation:
+        Send SENSOR_HUMIDITY
+        IF OK: remember LAST_UPDATE for Irrigation
+
+    IF LAST_UPDATE differs from last sent to Fertilizer:
+        Send SENSOR_N, SENSOR_P, SENSOR_K (in this order)
+        IF all OK: remember LAST_UPDATE for Fertilizer
+```
+
+Sensor lấy mẫu mỗi 1–10 phút (mặc định 5), nên phần lớn các lần đọc không phát sinh chuyển tiếp. Không gửi lại cùng một mẫu, vì thiết bị sẽ coi đó là snapshot mới.
+
+Nếu một trong ba lệnh N/P/K lỗi, lần sau gửi lại đủ cả ba.
+
+Không gửi snapshot nếu:
+
+- Response Sensor sai format.
+- Giá trị cảm biến không hợp lệ.
+- Sensor mất kết nối.
+
+Nếu không lấy được snapshot mới, Controller không được tự tạo dữ liệu thay thế.
+
+### 13.6. Xử lý lỗi chuyển tiếp
+
+Nếu Sensor hoạt động nhưng Irrigation hoặc Fertilizer mất kết nối:
+
+- Giữ thông tin snapshot mới nhất trong bộ nhớ.
+- Đánh dấu trạng thái chuyển tiếp thất bại.
+- Thử lại ở chu kỳ sau khi thiết bị đã được kết nối lại.
+- Không làm dừng toàn bộ Controller.
+
+Nếu Sensor mất kết nối:
+
+- Không gửi dữ liệu cũ như dữ liệu mới.
+- Hiển thị cảnh báo cho người dùng.
+- Yêu cầu người dùng kết nối và đăng nhập lại (mục 6.7).
 
 ---
 
@@ -1459,15 +1589,16 @@ int connect_device(
 );
 
 int client_authenticate(
-    DeviceSession *session,
-    const DeviceRecord *expected,
+    int fd,
     const char *app_id,
-    const char *password
+    const char *password,
+    char *token_out,
+    size_t token_capacity
 );
 
 int client_send_request(
     DeviceSession *session,
-    const ClientCommand *command,
+    const char *payload,
     char *response,
     size_t response_capacity
 );
@@ -1765,8 +1896,7 @@ Kết quả: Các thiết bị tự động có thể sử dụng cùng một ng
 - [ ] Chuyển được N/P/K tới Fertilizer.
 - [ ] Không chuyển snapshot sai format.
 - [ ] Không coi dữ liệu cũ là dữ liệu mới.
-- [ ] Thử lại cùng SAMPLE_ID sau mất ACK không kích hoạt lần hai.
-- [ ] Hai vườn không nhận chéo mẫu.
+- [ ] Cùng một `LAST_UPDATE` không bị chuyển tiếp lại sau khi đã gửi thành công.
 - [ ] Xử lý được khi Sensor mất kết nối.
 - [ ] Xử lý được khi Irrigation hoặc Fertilizer mất kết nối.
 

@@ -150,7 +150,7 @@ DEV-F01
 DEV-L01
 ```
 
-App ID được lưu lại và dùng qua các lần chạy Controller, ví dụ:
+App ID là ID duy nhất của một lần chạy Controller, ví dụ:
 
 ```text
 APP-123456
@@ -210,7 +210,7 @@ Trong đó:
 - Header gồm 4 byte unsigned integer.
 - Length được lưu theo Network Byte Order.
 - Payload là chuỗi ASCII.
-- Payload tối đa 4096 byte. Buffer nhận tối thiểu 4097 byte.
+- Payload tối đa 4096 bytes.
 
 Ví dụ payload:
 
@@ -227,16 +227,13 @@ Nếu payload có độ dài 20 bytes thì frame được gửi như sau:
 Các hàm cần triển khai:
 
 ```c
-int send_all(int fd, const void *buf, size_t len,
-             const struct timespec *deadline);
+int send_all(int fd, const void *buf, size_t len);
 
-int recv_all(int fd, void *buf, size_t len,
-             const struct timespec *deadline);
+int recv_all(int fd, void *buf, size_t len);
 
-int send_frame(int fd, const char *payload, const struct timespec *deadline);
+int send_frame(int fd, const char *payload);
 
-int recv_frame(int fd, char *buffer, size_t capacity,
-               const struct timespec *deadline);
+int recv_frame(int fd, char *buffer, size_t capacity);
 ```
 
 Yêu cầu:
@@ -290,11 +287,20 @@ DEVICE|1|DEV-F01|FERTILIZER|41003|Fertilizer Controller
 DEVICE|1|DEV-L01|LIGHT|41004|Garden Light
 ```
 
-Dùng `DeviceType` từ `protocol.h`.
+Các loại thiết bị:
+
+```c
+typedef enum {
+    DEVICE_SENSOR,
+    DEVICE_IRRIGATION,
+    DEVICE_FERTILIZER,
+    DEVICE_LIGHT
+} DeviceType;
+```
 
 Yêu cầu:
 
-- UDP socket đặt `SO_REUSEADDR` trước khi bind `INADDR_ANY:37020`.
+- UDP socket bind cổng 37020.
 - Cho phép nhận Broadcast.
 - Response phải gửi về địa chỉ và cổng nguồn của request.
 - IP của thiết bị được Controller lấy từ địa chỉ nguồn của UDP packet.
@@ -474,13 +480,13 @@ Giá trị lấy theo mục 3.9 của file `00_Ke_hoach_va_phan_cong.md`.
 
 | Giai đoạn | Giới hạn | Cách thực hiện gợi ý | Khi hết hạn |
 |---|---:|---|---|
-| Nhận trọn HELLO | `HELLO_TIMEOUT_SEC` = 5 giây | Tính từ lúc `accept()`, gồm thời gian chờ trong queue | Đóng kết nối |
+| Chờ HELLO | `HELLO_TIMEOUT_SEC` = 5 giây | `poll()` trước `recv_frame()` | Đóng kết nối |
 | Chờ request tiếp theo | `SESSION_IDLE_TIMEOUT_SEC` = 60 giây | `poll()` trước `recv_frame()` | Thu hồi token, đóng kết nối |
-| Đang nhận hoặc gửi frame | `IO_TIMEOUT_SEC` = 5 giây | Deadline monotonic chung cho header và payload | `recv_frame()`/`send_frame()` trả `-3`, thu hồi session, đóng kết nối |
+| Đang nhận hoặc gửi frame | `IO_TIMEOUT_SEC` = 5 giây | `SO_RCVTIMEO`, `SO_SNDTIMEO` | `recv_frame()`/`send_frame()` trả `-3`, thu hồi session, đóng kết nối |
 
 Lưu ý:
 
-- Queue lưu fd và giờ accept. Đọc từng phần hoặc gặp EINTR giữ nguyên deadline.
+- `recv()` hết hạn với `SO_RCVTIMEO` trả `EAGAIN`/`EWOULDBLOCK`; framing chuyển thành `-3`, không thử lại như `EINTR`.
 - Không gửi thêm response khi đóng kết nối do timeout.
 - Ghi log sự kiện timeout, không kèm token.
 
@@ -658,10 +664,8 @@ GET_INFO|2|TOKEN_ABC
 Response:
 
 ```text
-INFO|2|DEV-S01|SENSOR|POWER=ON;SENSOR_DATA_VALID=YES;HUMIDITY=45;N=30;P=20;K=25;SAMPLE_INTERVAL_MIN=5;LAST_UPDATE=1796821200;SAMPLE_ID=abc123.1;SAMPLE_AGE_SEC=2
+INFO|2|DEV-S01|SENSOR|HUMIDITY=45;N=30;P=20;K=25;SAMPLE_INTERVAL_MIN=5
 ```
-
-Các ví dụ tiếp theo lược bớt trường. Danh sách INFO đầy đủ theo file 03, mục 14.
 
 Ví dụ với thiết bị tưới:
 
@@ -772,7 +776,24 @@ Không nên để Người 1 tự triển khai các quy tắc nghiệp vụ củ
 
 ### 6.6. Dữ liệu cảm biến chuyển tiếp
 
-Dispatcher parse một `SENSOR_SAMPLE` theo loại đích và gọi `device_logic_apply_snapshot()`. Khi thành công hoặc trùng mẫu hợp lệ, trả `OK|<id>|SAMPLE_ACCEPTED`. Định dạng mẫu theo file 00, mục 3.8.
+Trong kiến trúc phiên bản đầu, Controller lấy dữ liệu mới nhất từ Sensor rồi chuyển cho Irrigation và Fertilizer.
+
+Các command nội bộ được sử dụng:
+
+```text
+SET_PARAM|16|TOKEN_I|SENSOR_HUMIDITY|45
+SET_PARAM|17|TOKEN_F|SENSOR_N|30
+SET_PARAM|18|TOKEN_F|SENSOR_P|20
+SET_PARAM|19|TOKEN_F|SENSOR_K|25
+```
+
+Các key `SENSOR_HUMIDITY`, `SENSOR_N`, `SENSOR_P`, `SENSOR_K` là dữ liệu đầu vào phục vụ logic tự động, không phải tham số cấu hình thông thường của người dùng.
+
+Người 1 cần chuyển các key này đến đúng interface của Người 3.
+
+Người 3 chịu trách nhiệm lưu snapshot và đánh giá điều kiện tự động.
+
+Nếu nhóm muốn phân biệt rõ command nội bộ và command người dùng, có thể bổ sung command riêng ở phiên bản sau. Trong phiên bản đầu, cần thống nhất danh sách key và quy tắc sử dụng giữa ba thành viên.
 
 ### 6.7. MANUAL
 
@@ -819,8 +840,9 @@ Quy trình:
 2. Kiểm tra token và session.
 3. Kiểm tra password hiện tại.
 4. Kiểm tra độ dài password mới.
-5. Lưu password mới. Nếu ghi thất bại, trả `INTERNAL_ERROR` và giữ password cùng phiên cũ.
-6. Thu hồi token, gửi ACK cuối rồi đóng phiên.
+5. Cập nhật password.
+6. Thu hồi session/token cũ.
+7. Trả kết quả cho Controller.
 
 Response thành công:
 
@@ -862,7 +884,6 @@ Các mã lỗi thống nhất:
 | `UNKNOWN_COMMAND` | Command không tồn tại |
 | `UNAUTHORIZED` | Token không hợp lệ |
 | `INVALID_ARGUMENT` | Tham số không hợp lệ |
-| `INVALID_STATE` | Trạng thái hiện tại không cho phép thao tác |
 | `UNSUPPORTED_COMMAND` | Thiết bị không hỗ trợ command |
 | `UNSUPPORTED_VERSION` | Protocol Version không được hỗ trợ |
 | `DEVICE_BUSY` | Thiết bị đang có session khác |
@@ -925,7 +946,34 @@ SEND_FRAME()
 
 ### 7.3. Interface với Người 3
 
-Dùng `device_logic.h` theo file 03, mục 3.3. Người 1 truyền `DeviceConfig` lúc khởi tạo, gọi API từ dispatcher và ghép vỏ INFO. Người 3 quản lý trạng thái và mutex nghiệp vụ.
+Đề xuất sử dụng `device_logic.h`:
+
+```c
+#ifndef DEVICE_LOGIC_H
+#define DEVICE_LOGIC_H
+
+#include <stddef.h>
+
+int device_get_info(char *out, size_t capacity);
+
+int device_set_parameter(
+    const char *name,
+    const char *value
+);
+
+int device_set_power(int enabled);
+
+int device_manual_action(
+    const char *action,
+    const char *args
+);
+
+#endif
+```
+
+Đây là interface định hướng. Nhóm có thể điều chỉnh chữ ký hoặc chuyển sang struct request/response.
+
+Tuy nhiên, phải thống nhất trước khi hai bên triển khai song song.
 
 ### 7.4. Quy ước kết quả API
 
@@ -936,7 +984,6 @@ Người 3 cần cung cấp quy ước kết quả thống nhất, ví dụ:
 -1 : Tham số không hợp lệ
 -2 : Thiết bị không hỗ trợ thao tác
 -3 : Lỗi nội bộ
--4 : Trạng thái hiện tại không cho phép thao tác (INVALID_STATE)
 ```
 
 Dispatcher chuyển các kết quả này thành response protocol tương ứng.
@@ -944,7 +991,7 @@ Dispatcher chuyển các kết quả này thành response protocol tương ứng
 Ví dụ:
 
 ```text
-device_logic_set_param("HMIN", "30")
+device_set_parameter("HMIN", "30")
 ```
 
 Nếu thành công:
@@ -983,7 +1030,15 @@ parameter = HMIN
 value     = 30
 ```
 
-Giữ các trường rỗng khi tách theo `|` để kiểm tra số trường. Áp dụng giới hạn của `protocol.h`.
+Có thể sử dụng `strtok_r()` hoặc tự viết parser.
+
+Nếu dùng `strtok_r()`, cần lưu ý:
+
+- Không sử dụng lại buffer gốc nếu còn cần dữ liệu.
+- Kiểm tra số lượng trường.
+- Kiểm tra trường rỗng.
+- Kiểm tra giới hạn độ dài.
+- Không để dữ liệu vượt kích thước mảng.
 
 ### 8.2. Kiểm tra dữ liệu
 
@@ -1072,7 +1127,7 @@ CONTROL|3|TOKEN_ABC|POWER|ON
 Dispatcher gọi:
 
 ```c
-device_logic_set_power(1);
+device_set_power(1);
 ```
 
 Người 3 chịu trách nhiệm:
@@ -1179,18 +1234,14 @@ Các thành viên khác phải sử dụng định nghĩa trong file này thay v
 #define FRAMING_H
 
 #include <stddef.h>
-#include <time.h>
 
-int send_all(int fd, const void *buf, size_t len,
-             const struct timespec *deadline);
+int send_all(int fd, const void *buf, size_t len);
 
-int recv_all(int fd, void *buf, size_t len,
-             const struct timespec *deadline);
+int recv_all(int fd, void *buf, size_t len);
 
-int send_frame(int fd, const char *payload, const struct timespec *deadline);
+int send_frame(int fd, const char *payload);
 
-int recv_frame(int fd, char *buffer, size_t capacity,
-               const struct timespec *deadline);
+int recv_frame(int fd, char *buffer, size_t capacity);
 
 #endif
 ```
@@ -1204,7 +1255,6 @@ int recv_frame(int fd, char *buffer, size_t capacity,
 #include <stddef.h>
 
 int authenticate_app(
-    int client_fd,
     const char *app_id,
     const char *password,
     char *token_out,
@@ -1212,16 +1262,16 @@ int authenticate_app(
 );
 
 int validate_token(
-    int client_fd,
+    const char *app_id,
     const char *token
 );
 
-void revoke_session(int client_fd);
+void revoke_session(const char *app_id);
 
 #endif
 ```
 
-Phiên gắn với đúng `client_fd`. Server kiểm tra và cập nhật phiên dùng chung dưới mutex.
+Các hàm thực tế có thể cần thêm `client_fd` để gắn token với connection hiện tại.
 
 ### 10.4. `device_server.h`
 
@@ -1242,11 +1292,9 @@ void device_server_stop(void);
 #ifndef WORKER_POOL_H
 #define WORKER_POOL_H
 
-#include <time.h>
-
 int worker_pool_init(int worker_count, int queue_capacity);
 
-int worker_pool_submit(int client_fd, struct timespec accepted_at);
+int worker_pool_submit(int client_fd);
 
 void worker_pool_shutdown(void);
 
@@ -1573,7 +1621,7 @@ Nếu API truy cập dữ liệu dùng chung, Người 3 chịu trách nhiệm �
 | `auth.h` | Người 1 | Người 2 |
 | `device_server.h` | Người 1 | Người 3 |
 | `device_logic.h` | Người 3 | Người 1 |
-| `tcp_client.h` | Người 2 | Người 1 |
+| `client.h` | Người 2 | Người 1 |
 | `README.md` | Cả nhóm | Cả nhóm |
 
 Không nên đợi đến khi hoàn thành toàn bộ code mới tích hợp. Cần thống nhất header và API trước, sau đó tích hợp từng giai đoạn.
