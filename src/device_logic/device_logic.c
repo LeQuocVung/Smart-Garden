@@ -3,7 +3,8 @@
 #include "sensor.h"
 #include "irrigation.h"
 #include "fertilizer.h"
-#include "light.h"      // Thêm include này
+#include "light.h"
+#include "device_config.h" // Thêm include này để dùng load_device_config
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@ int device_logic_init(const DeviceConfig *config) {
     memcpy(&g_config, config, sizeof(DeviceConfig));
     log_event(g_config.device_id, "SYSTEM", "INIT", "SUCCESS");
 
+    // 1. Khởi tạo mặc định cho từng thiết bị
     switch (g_config.type) {
         case DEVICE_SENSOR:
             sensor_init(DEFAULT_SAMPLE_INTERVAL_MIN);
@@ -31,6 +33,12 @@ int device_logic_init(const DeviceConfig *config) {
         default:
             return -1;
     }
+
+    // 2. Nạp cấu hình từ file (nếu có truyền đường dẫn)
+    if (strlen(g_config.config_path) > 0) {
+        load_device_config(g_config.config_path, g_config.type);
+    }
+
     return 0;
 }
 
