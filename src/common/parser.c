@@ -119,3 +119,13 @@ ProtocolErrorCode parser_parse_change_password(char *parts[], int count, uint32_
         return ERR_BAD_FORMAT;
     return PROTO_OK;
 }
+
+/*DISCOVER|1|<app_id>*/
+ProtocolErrorCode parser_parse_discover(char *parts[], int count, char *app_id, size_t app_id_size){
+    if(!parts || count != 3) return ERR_BAD_FORMAT;
+    if(strcmp(parts[0], CMD_DISCOVER) != 0) return ERR_UNKNOWN_COMMAND;
+    if(strcmp(parts[1], "1") != 0) return ERR_UNSUPPORTED_VERSION;
+    if(copy_val(app_id, app_id_size, parts[2], 0) != 0) return ERR_BAD_FORMAT;
+    return PROTO_OK;
+}
+
