@@ -1,0 +1,45 @@
+#ifndef FERTILIZER_H
+#define FERTILIZER_H
+
+#include <time.h>
+#include "protocol.h"
+#include "sensor_snapshot.h"
+
+typedef struct {
+    double nmin;
+    double pmin;
+    double kmin;
+    double concentration_g_per_l;
+    double volume_l;
+    int auto_enabled;
+} FertilizerConfig;
+
+typedef struct {
+    int power_on;
+    int fertilizing;
+    
+    double current_n;
+    double current_p;
+    double current_k;
+    int sensor_data_valid;
+    time_t last_sensor_update;
+    
+    time_t fertilize_start_time;  // Thời điểm bắt đầu bón
+    time_t cooldown_until;        // Thời điểm hết cooldown
+    time_t manual_override_until; // Thời gian đè lệnh tay
+    
+    char last_sample_id[54];      // Chống lặp mẫu
+    
+    FertilizerConfig config;
+} FertilizerDevice;
+
+// API cho Server gọi
+int fertilizer_init(void);
+int fertilizer_get_info(char *buffer, size_t capacity);
+int fertilizer_set_param(const char *key, const char *value);
+int fertilizer_manual(const char *action);
+int fertilizer_apply_snapshot(const SensorSnapshot *sample);
+int fertilizer_update(void);
+int fertilizer_set_power(int enabled);
+
+#endif // FERTILIZER_H

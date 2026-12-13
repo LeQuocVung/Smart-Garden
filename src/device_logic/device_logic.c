@@ -1,0 +1,132 @@
+#include "device_logic.h"
+#include "logger.h"
+#include "sensor.h"
+#include "irrigation.h"
+#include "fertilizer.h"
+#include "light.h"
+#include "device_config.h" // Thêm include này để dùng load_device_config
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+static DeviceConfig g_config;
+
+int device_logic_init(const DeviceConfig *config) {
+    if (!config) return -1;
+    memcpy(&g_config, config, sizeof(DeviceConfig));
+    log_event(g_config.device_id, "SYSTEM", "INIT", "SUCCESS");
+
+    // 1. Khởi tạo mặc định cho từng thiết bị
+    switch (g_config.type) {
+        case DEVICE_SENSOR:
+            sensor_init(DEFAULT_SAMPLE_INTERVAL_MIN);
+            break;
+        case DEVICE_IRRIGATION:
+            irrigation_init();
+            break;
+        case DEVICE_FERTILIZER:
+            fertilizer_init(); 
+            break;
+        case DEVICE_LIGHT:
+            light_init();
+            break;
+        default:
+            return -1;
+    }
+
+    // 2. Nạp cấu hình từ file (nếu có truyền đường dẫn)
+    if (strlen(g_config.config_path) > 0) {
+        load_device_config(g_config.config_path, g_config.type);
+    }
+
+    return 0;
+}
+
+int device_logic_get_info(char *buffer, size_t capacity) {
+    if (!buffer || capacity == 0) return -1;
+    
+    buffer[0] = '\0';
+
+    if (g_config.type == DEVICE_SENSOR) {
+        SensorData data;
+        if (sensor_get_data(&data) != 0) {
+            return -3;
+        }
+        snprintf(buffer, capacity, 
+            "HUMIDITY=%.1f;N=%.1f;P=%.1f;K=%.1f;SAMPLE_INTERVAL_MIN=%d;LAST_UPDATE=%ld", 
+            data.humidity, data.nitrogen, data.phosphorus, data.potassium, 
+            data.sample_interval_min, (long)data.last_update
+        );
+    } 
+    else if (g_config.type == DEVICE_IRRIGATION) {
+        irrigation_get_info(buffer, capacity);
+    }
+    else if (g_config.type == DEVICE_FERTILIZER) {
+        fertilizer_get_info(buffer, capacity); 
+    }
+    else if (g_config.type == DEVICE_LIGHT) {
+        light_get_info(buffer, capacity);
+    }
+
+    return 0;
+}
+
+int device_logic_set_power(int enabled) {
+    log_event(g_config.device_id, "COMMAND", "SET_POWER", enabled ? "ON" : "OFF");
+    if (g_config.type == DEVICE_IRRIGATION) return irrigation_set_power(enabled);
+    if (g_config.type == DEVICE_FERTILIZER) return fertilizer_set_power(enabled);
+    if (g_config.type == DEVICE_LIGHT)      return light_set_power(enabled);
+    return 0;
+}
+
+int device_logic_set_param(const char *key, const char *value) {
+    if (g_config.type == DEVICE_SENSOR) {
+        if (strcmp(key, PARAM_SAMPLE_INTERVAL_MIN) == 0) {
+            int interval = atoi(value);
+            return (sensor_set_interval(interval) == 0) ? 0 : -1;
+        }
+    }
+    if (g_config.type == DEVICE_IRRIGATION) 
+        return irrigation_set_param(key, value);
+    if (g_config.type == DEVICE_FERTILIZER) 
+        return fertilizer_set_param(key, value);
+    if (g_config.type == DEVICE_LIGHT) 
+        return light_set_param(key, value);
+    
+    return -2; 
+}
+
+int device_logic_manual(const char *action, const char *argument) {
+    (void)argument;
+    if (g_config.type == DEVICE_IRRIGATION) 
+        return irrigation_manual(action);
+    if (g_config.type == DEVICE_FERTILIZER) 
+        return fertilizer_manual(action);
+    if (g_config.type == DEVICE_LIGHT) 
+        return light_manual(action);
+    return -2;
+}
+
+int device_logic_apply_snapshot(const SensorSnapshot *sample) {
+    if (g_config.type == DEVICE_IRRIGATION) 
+        return irrigation_apply_snapshot(sample);
+    if (g_config.type == DEVICE_FERTILIZER) 
+        return fertilizer_apply_snapshot(sample);
+    return -1; // Light và Sensor không nhận snapshot
+}
+
+void device_logic_update(void) {
+    if (g_config.type == DEVICE_SENSOR) {
+        sensor_update();
+    }
+    if (g_config.type == DEVICE_IRRIGATION) 
+        irrigation_update();
+    if (g_config.type == DEVICE_FERTILIZER) 
+        fertilizer_update();
+    if (g_config.type == DEVICE_LIGHT) 
+        light_update();
+}
+
+void device_logic_cleanup(void) {
+    log_event(g_config.device_id, "SYSTEM", "CLEANUP", "SUCCESS");
+}

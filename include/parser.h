@@ -7,7 +7,6 @@
 
 ProtocolErrorCode parser_split(char *payload, char *parts[MAX_PARSER_PARTS], int *out_count);
 ProtocolErrorCode parser_get_cmd(const char *cmd_str, CommandType *out_cmd);
-
 ProtocolErrorCode parser_parse_hello(char *parts[], int count, char *app_id, size_t app_id_size, char *password, size_t password_size);
 ProtocolErrorCode parser_parse_get_info(char *parts[], int count, uint32_t *request_id, char *token, size_t token_size);
 ProtocolErrorCode parser_parse_set_param(char *parts[], int count, uint32_t *request_id, char *token, size_t token_size, char *key, size_t key_size, char *value, size_t value_size);
