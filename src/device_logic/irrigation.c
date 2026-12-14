@@ -36,7 +36,7 @@ int irrigation_set_power(int enabled) {
     g_irr.power_on = enabled;
     if (!enabled) {
         g_irr.pump_on = 0; // Tắt nguồn thì tắt bơm
-        log_event("IRRIGATION", "COMMAND", "PUMP_OFF", "POWER_OFF");
+        log_dev("COMMAND", "PUMP_OFF", "POWER_OFF");
     }
     pthread_mutex_unlock(&irr_mutex);
     return 0;
@@ -93,12 +93,12 @@ int irrigation_manual(const char *action) {
         g_irr.pump_on = 1;
         g_irr.pump_start_time = now;
         g_irr.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-        log_event("IRRIGATION", "MANUAL", "PUMP_ON", "SUCCESS");
+        log_dev("MANUAL", "PUMP_ON", "SUCCESS");
     } 
     else if (strcmp(action, MANUAL_ACT_PUMP_OFF) == 0) {
         g_irr.pump_on = 0;
         g_irr.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-        log_event("IRRIGATION", "MANUAL", "PUMP_OFF", "SUCCESS");
+        log_dev("MANUAL", "PUMP_OFF", "SUCCESS");
     } 
     else {
         ret = -2; // Không hỗ trợ action này
@@ -155,7 +155,7 @@ int irrigation_update(void) {
         if (now - g_irr.pump_start_time >= g_irr.config.water_duration_sec) {
             g_irr.pump_on = 0;
             g_irr.pump_start_time = 0;
-            log_event("IRRIGATION", "TIMER", "PUMP_OFF", "AUTO_TIMEOUT");
+            log_dev("TIMER", "PUMP_OFF", "AUTO_TIMEOUT");
         }
     }
 
@@ -170,7 +170,7 @@ int irrigation_update(void) {
                 if (!g_irr.pump_on) {
                     g_irr.pump_on = 1;
                     g_irr.pump_start_time = now;
-                    log_event("IRRIGATION", "AUTO", "PUMP_ON", "HUMIDITY_LOW");
+                    log_dev("AUTO", "PUMP_ON", "HUMIDITY_LOW");
                 }
             }
             // Nếu độ ẩm đạt HMAX -> Tắt bơm
@@ -178,7 +178,7 @@ int irrigation_update(void) {
                 if (g_irr.pump_on) {
                     g_irr.pump_on = 0;
                     g_irr.pump_start_time = 0;
-                    log_event("IRRIGATION", "AUTO", "PUMP_OFF", "HUMIDITY_HIGH");
+                    log_dev("AUTO", "PUMP_OFF", "HUMIDITY_HIGH");
                 }
             }
         } else {

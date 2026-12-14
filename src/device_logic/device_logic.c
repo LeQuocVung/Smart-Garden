@@ -15,7 +15,8 @@ static DeviceConfig g_config;
 int device_logic_init(const DeviceConfig *config) {
     if (!config) return -1;
     memcpy(&g_config, config, sizeof(DeviceConfig));
-    log_event(g_config.device_id, "SYSTEM", "INIT", "SUCCESS");
+    logger_set_device_id(g_config.device_id);
+    log_dev("SYSTEM", "INIT", "SUCCESS");
 
     // Khởi tạo trạng thái chung
     device_state_init(); // Thêm dòng này
@@ -76,7 +77,7 @@ int device_logic_get_info(char *buffer, size_t capacity) {
 }
 
 int device_logic_set_power(int enabled) {
-    log_event(g_config.device_id, "COMMAND", "SET_POWER", enabled ? "ON" : "OFF");
+    log_dev("COMMAND", "SET_POWER", enabled ? "ON" : "OFF");
     device_state_set_power(enabled); // Lưu vào trạng thái chung
     
     if (g_config.type == DEVICE_IRRIGATION) return irrigation_set_power(enabled);
@@ -134,5 +135,5 @@ void device_logic_update(void) {
 }
 
 void device_logic_cleanup(void) {
-    log_event(g_config.device_id, "SYSTEM", "CLEANUP", "SUCCESS");
+    log_dev("SYSTEM", "CLEANUP", "SUCCESS");
 }

@@ -34,7 +34,7 @@ int light_set_power(int enabled) {
     g_light.power_on = enabled;
     if (!enabled) {
         g_light.light_on = 0;
-        log_event("LIGHT", "COMMAND", "LIGHT_OFF", "POWER_OFF");
+        log_dev("COMMAND", "LIGHT_OFF", "POWER_OFF");
     }
     pthread_mutex_unlock(&light_mutex);
     return 0;
@@ -86,12 +86,12 @@ int light_manual(const char *action) {
     else if (strcmp(action, MANUAL_ACT_LIGHT_ON) == 0) {
         g_light.light_on = 1;
         g_light.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-        log_event("LIGHT", "MANUAL", "LIGHT_ON", "SUCCESS");
+        log_dev("MANUAL", "LIGHT_ON", "SUCCESS");
     }
     else if (strcmp(action, MANUAL_ACT_LIGHT_OFF) == 0) {
         g_light.light_on = 0;
         g_light.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-        log_event("LIGHT", "MANUAL", "LIGHT_OFF", "SUCCESS");
+        log_dev("MANUAL", "LIGHT_OFF", "SUCCESS");
     }
     else {
         ret = -2;
@@ -154,10 +154,10 @@ int light_update(void) {
         // Áp dụng trạng thái đèn
         if (should_on && !g_light.light_on) {
             g_light.light_on = 1;
-            log_event("LIGHT", "SCHEDULE", "LIGHT_ON", "START_TIME");
+            log_dev("SCHEDULE", "LIGHT_ON", "START_TIME");
         } else if (!should_on && g_light.light_on) {
             g_light.light_on = 0;
-            log_event("LIGHT", "SCHEDULE", "LIGHT_OFF", "END_TIME");
+            log_dev("SCHEDULE", "LIGHT_OFF", "END_TIME");
         }
     }
 

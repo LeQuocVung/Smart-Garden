@@ -88,7 +88,7 @@ int sensor_update(void) {
         char log_msg[128];
         snprintf(log_msg, sizeof(log_msg), "H=%.1f N=%.1f P=%.1f K=%.1f", 
                  g_sensor.humidity, g_sensor.nitrogen, g_sensor.phosphorus, g_sensor.potassium);
-        log_event("SENSOR", "SCHEDULER", "NEW_SAMPLE", log_msg);
+        log_dev("SCHEDULER", "NEW_SAMPLE", log_msg);
     }
     
     pthread_mutex_unlock(&sensor_mutex);

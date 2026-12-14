@@ -39,7 +39,7 @@ int fertilizer_set_power(int enabled) {
     if (!enabled) {
         if (g_fert.fertilizing) {
             g_fert.fertilizing = 0;
-            log_event("FERTILIZER", "COMMAND", "FERTILIZE", "ABORTED_POWER_OFF");
+            log_dev("COMMAND", "FERTILIZE", "ABORTED_POWER_OFF");
         }
     }
     pthread_mutex_unlock(&fert_mutex);
@@ -96,7 +96,7 @@ int fertilizer_manual(const char *action) {
             g_fert.fertilizing = 1;
             g_fert.fertilize_start_time = now;
             g_fert.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-            log_event("FERTILIZER", "MANUAL", "FERTILIZE", "STARTED");
+            log_dev("MANUAL", "FERTILIZE", "STARTED");
         }
     } 
     else {
@@ -157,7 +157,7 @@ int fertilizer_update(void) {
             g_fert.fertilizing = 0;
             g_fert.fertilize_start_time = 0;
             g_fert.cooldown_until = now + FERTILIZER_COOLDOWN_SEC; // Bắt đầu nghỉ 60s
-            log_event("FERTILIZER", "TIMER", "FERTILIZE", "COMPLETED");
+            log_dev("TIMER", "FERTILIZE", "COMPLETED");
         }
     }
 
@@ -180,7 +180,7 @@ int fertilizer_update(void) {
                 
                 g_fert.fertilizing = 1;
                 g_fert.fertilize_start_time = now;
-                log_event("FERTILIZER", "AUTO", "FERTILIZE", "STARTED_LOW_NPK");
+                log_dev("AUTO", "FERTILIZE", "STARTED_LOW_NPK");
             }
         }
     }

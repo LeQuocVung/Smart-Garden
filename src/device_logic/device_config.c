@@ -22,7 +22,7 @@ int load_device_config(const char *filepath, DeviceType type) {
 
     FILE *f = fopen(filepath, "r");
     if (!f) {
-        log_event("SYSTEM", "CONFIG", "LOAD_FAILED", filepath);
+        log_dev("CONFIG", "LOAD_FAILED", filepath);
         return -1; // Không tìm thấy file
     }
 
@@ -46,6 +46,6 @@ int load_device_config(const char *filepath, DeviceType type) {
     }
     fclose(f);
 
-    log_event("SYSTEM", "CONFIG", "LOAD_SUCCESS", filepath);
+    log_dev("CONFIG", "LOAD_SUCCESS", filepath);
     return 0;
 }
