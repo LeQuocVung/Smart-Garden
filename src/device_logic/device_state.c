@@ -42,10 +42,18 @@ int device_state_get_power(void) {
     return ret;
 }
 
-void device_state_start_override(void) {
+time_t device_state_start_override(void) {
     time_t now = logic_mono_now();
     pthread_mutex_lock(&state_mutex);
+    time_t previous = g_state.manual_override_until;
     g_state.manual_override_until = now + MANUAL_OVERRIDE_SEC; // Moi lenh tinh lai 60s
+    pthread_mutex_unlock(&state_mutex);
+    return previous;
+}
+
+void device_state_restore_override(time_t previous_until) {
+    pthread_mutex_lock(&state_mutex);
+    g_state.manual_override_until = previous_until;
     pthread_mutex_unlock(&state_mutex);
 }
 

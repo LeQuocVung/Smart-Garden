@@ -8,6 +8,7 @@
 #include "device_config.h"
 #include "device_state.h"
 #include "settings_store.h"
+#include "manual_controller.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -223,16 +224,7 @@ int device_logic_set_param(const char *key, const char *value) {
 }
 
 int device_logic_manual(const char *action, const char *argument) {
-    if (!action) return DL_ERR_INVALID_ARG;
-    // Cac action hien co (PUMP_ON, PUMP_OFF, FERTILIZE, LIGHT_ON, LIGHT_OFF) khong co tham so: chi nhan "-"
-    if (argument && strcmp(argument, VAL_NONE) != 0 && argument[0] != '\0') return DL_ERR_INVALID_ARG;
-    if (g_config.type == DEVICE_IRRIGATION)
-        return irrigation_manual(action);
-    if (g_config.type == DEVICE_FERTILIZER) 
-        return fertilizer_manual(action);
-    if (g_config.type == DEVICE_LIGHT) 
-        return light_manual(action);
-    return DL_ERR_UNSUPPORTED; // Sensor khong ho tro MANUAL
+    return manual_controller_apply(g_config.type, action, argument);
 }
 
 int device_logic_apply_snapshot(const SensorSnapshot *sample) {

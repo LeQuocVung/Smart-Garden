@@ -877,12 +877,43 @@ static void test_device_state(void) {
     CHECK(device_logic_set_power(2) == DL_ERR_INVALID_ARG && device_state_get_power() == 1);
 }
 
+// ---------------------------------------------------------------- manual_controller
+
+static void test_manual_controller(void) {
+    printf("manual_controller: kiem tra action, nguon, override\n");
+
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(device_logic_manual("LIGHT_ON", "-") == DL_ERR_UNSUPPORTED);   // sai loai, du dang tat
+    CHECK(device_logic_manual("PUMP_ON", "-") == DL_ERR_INVALID_STATE);  // tat nguon
+    CHECK(device_state_override_active() == 0);
+    CHECK(device_logic_manual("", "-") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_manual(NULL, "-") == DL_ERR_INVALID_ARG);
+    device_logic_set_power(1);
+    CHECK(device_logic_manual("PUMP_ON", "5") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_manual("PUMP_ON", "") == DL_OK && info_is("PUMP_STATE", "ON"));
+    CHECK(device_state_override_active() == 1);
+
+    // Lenh bi tu choi khong bat/gia han override
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    device_logic_set_power(1);
+    CHECK(device_logic_manual("FERTILIZE", "-") == DL_OK);
+    tick(61);                                            // het override, dang nghi
+    CHECK(device_state_override_active() == 0);
+    CHECK(device_logic_manual("FERTILIZE", "-") == DL_ERR_INVALID_STATE);
+    CHECK(device_state_override_active() == 0);
+
+    start_device("DEV-S01", DEVICE_SENSOR);
+    device_logic_set_power(1);
+    CHECK(device_logic_manual("PUMP_ON", "-") == DL_ERR_UNSUPPORTED);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
     system("rm -rf test_runtime data");
     test_device_state();
+    test_manual_controller();
     test_persistence();
     test_sample_config_files();
     test_startup_config();

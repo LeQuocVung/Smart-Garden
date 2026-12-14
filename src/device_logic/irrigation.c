@@ -203,26 +203,17 @@ int irrigation_set_param(const char *key, const char *value) {
     return ret;
 }
 
-int irrigation_manual(const char *action) {
+// Bat/tat bom theo lenh tay; kiem tra action va override do manual_controller lam
+int irrigation_manual_pump(int on) {
     pthread_mutex_lock(&irr_mutex);
     int ret = 0;
-    time_t now = logic_mono_now();
-
     if (!device_state_get_power()) {
         ret = -4; // INVALID_STATE: Thiết bị đang tắt
-    } 
-    else if (strcmp(action, MANUAL_ACT_PUMP_ON) == 0) {
-        start_watering(PUMP_SRC_MANUAL, now, "SUCCESS");
-        device_state_start_override();
-    }
-    else if (strcmp(action, MANUAL_ACT_PUMP_OFF) == 0) {
+    } else if (on) {
+        start_watering(PUMP_SRC_MANUAL, logic_mono_now(), "SUCCESS");
+    } else {
         stop_pump("MANUAL", "SUCCESS");
-        device_state_start_override();
     }
-    else {
-        ret = -2; // Không hỗ trợ action này
-    }
-
     pthread_mutex_unlock(&irr_mutex);
     return ret;
 }

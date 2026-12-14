@@ -38,7 +38,7 @@ typedef struct {
 int fertilizer_init(void);
 int fertilizer_get_info(char *buffer, size_t capacity);
 int fertilizer_set_param(const char *key, const char *value);
-int fertilizer_manual(const char *action);
+int fertilizer_manual_fertilize(void);
 int fertilizer_apply_snapshot(const SensorSnapshot *sample);
 int fertilizer_update(void);
 int fertilizer_export_params(char *buffer, size_t capacity);

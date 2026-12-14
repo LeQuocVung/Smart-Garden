@@ -98,26 +98,18 @@ int fertilizer_set_param(const char *key, const char *value) {
     return ret;
 }
 
-int fertilizer_manual(const char *action) {
+// Bat dau mot chu ky bon theo lenh tay; -4 neu tat nguon, dang bon hoac dang nghi
+int fertilizer_manual_fertilize(void) {
     pthread_mutex_lock(&fert_mutex);
     int ret = 0;
     time_t now = logic_mono_now();
-
     if (!device_state_get_power()) {
         ret = -4; // Thiết bị đang tắt
-    } 
-    else if (strcmp(action, MANUAL_ACT_FERTILIZE) == 0) {
-        if (g_fert.fertilizing || now < g_fert.cooldown_until) {
-            ret = -4; // Đang bón hoặc đang trong thời gian nghỉ
-        } else {
-            start_cycle("MANUAL", now);
-            device_state_start_override();
-        }
-    } 
-    else {
-        ret = -2;
+    } else if (g_fert.fertilizing || now < g_fert.cooldown_until) {
+        ret = -4; // Đang bón hoặc đang trong thời gian nghỉ (file 031 muc 6.6)
+    } else {
+        start_cycle("MANUAL", now);
     }
-
     pthread_mutex_unlock(&fert_mutex);
     return ret;
 }

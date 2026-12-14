@@ -85,27 +85,16 @@ int light_set_param(const char *key, const char *value) {
     return ret;
 }
 
-int light_manual(const char *action) {
+// Bat/tat den theo lenh tay; kiem tra action va override do manual_controller lam
+int light_manual_light(int on) {
     pthread_mutex_lock(&light_mutex);
     int ret = 0;
-
     if (!device_state_get_power()) {
         ret = -4; // Thiết bị đang tắt
+    } else {
+        g_light.light_on = on ? 1 : 0;
+        log_dev("MANUAL", on ? "LIGHT_ON" : "LIGHT_OFF", "SUCCESS");
     }
-    else if (strcmp(action, MANUAL_ACT_LIGHT_ON) == 0) {
-        g_light.light_on = 1;
-        device_state_start_override();
-        log_dev("MANUAL", "LIGHT_ON", "SUCCESS");
-    }
-    else if (strcmp(action, MANUAL_ACT_LIGHT_OFF) == 0) {
-        g_light.light_on = 0;
-        device_state_start_override();
-        log_dev("MANUAL", "LIGHT_OFF", "SUCCESS");
-    }
-    else {
-        ret = -2;
-    }
-
     pthread_mutex_unlock(&light_mutex);
     return ret;
 }

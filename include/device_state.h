@@ -24,7 +24,9 @@ int  device_state_set_power(int enabled);
 int  device_state_get_power(void);
 
 // Lenh tay hop le: tu dong khong ghi de trong MANUAL_OVERRIDE_SEC (file 031 muc 11.2)
-void device_state_start_override(void);
-int  device_state_override_active(void);
+// Tra thoi han cu de manual_controller tra lai neu lenh bi tu choi.
+time_t device_state_start_override(void);
+void   device_state_restore_override(time_t previous_until);
+int    device_state_override_active(void);
 
 #endif // DEVICE_STATE_H

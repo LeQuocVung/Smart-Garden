@@ -50,7 +50,7 @@ typedef struct {
 int irrigation_init(void);
 int irrigation_get_info(char *buffer, size_t capacity);
 int irrigation_set_param(const char *key, const char *value);
-int irrigation_manual(const char *action);
+int irrigation_manual_pump(int on);
 int irrigation_apply_snapshot(const SensorSnapshot *sample);
 int irrigation_update(void); // Hàm gọi mỗi 1 giây
 int irrigation_export_params(char *buffer, size_t capacity);
