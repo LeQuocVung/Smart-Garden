@@ -13,7 +13,7 @@ static pthread_mutex_t fert_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 int fertilizer_init(void) {
     pthread_mutex_lock(&fert_mutex);
-    
+    memset(&g_fert, 0, sizeof(g_fert)); // Xoa sach trang thai (N/P/K, mau, timer...)
     g_fert.power_on = 0;
     g_fert.fertilizing = 0;
     g_fert.sensor_data_valid = 0;

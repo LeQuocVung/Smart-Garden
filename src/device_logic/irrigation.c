@@ -44,7 +44,7 @@ static int auto_allowed(time_t now) {
 
 int irrigation_init(void) {
     pthread_mutex_lock(&irr_mutex);
-    
+    memset(&g_irr, 0, sizeof(g_irr)); // Xoa sach trang thai (do am, mau, timer...)
     g_irr.power_on = 0;
     g_irr.pump_on = 0;
     g_irr.sensor_data_valid = 0;
