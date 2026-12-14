@@ -320,6 +320,7 @@ static void setup_auto_irrigation(void) {
     device_logic_set_param("HUMIDITY_RANGE", "30,70");
     device_logic_set_param("WATER_DURATION_SEC", "90");
     device_logic_set_param("AUTO_ENABLED", "ON");
+    device_logic_set_param("SCHEDULE", "23:00");      // tach khoi test lich luc 06:00
 }
 
 static void test_irrigation_sample_evaluated_once(void) {
@@ -475,9 +476,108 @@ static void test_fertilizer_sample_evaluated_once(void) {
     CHECK(count_cycles(200) == 0);
 }
 
+// ---------------------------------------------------------------- Lich tuoi
+
+static void test_irrigation_schedule(void) {
+    printf("irrigation: lich tuoi HH:MM,HH:MM\n");
+    SensorSnapshot s;
+
+    // Dinh dang
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(info_is("SCHEDULE", "06:00,17:30"));             // mac dinh
+    CHECK(device_logic_set_param("SCHEDULE", "05:30") == DL_OK);
+    CHECK(info_is("SCHEDULE", "05:30"));
+    CHECK(device_logic_set_param("SCHEDULE", "00:00,23:59") == DL_OK);
+    CHECK(device_logic_set_param("SCHEDULE", "6:00") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE", "24:00") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE", "06:00,") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE", "06:00,06:00") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE", "") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE",
+          "01:00,02:00,03:00,04:00,05:00,06:00,07:00,08:00,09:00,10:00") == DL_OK);
+    CHECK(device_logic_set_param("SCHEDULE",
+          "01:00,02:00,03:00,04:00,05:00,06:00,07:00,08:00,09:00,10:00,11:00") == DL_ERR_INVALID_ARG);
+    CHECK(info_is("SCHEDULE", "01:00,02:00,03:00,04:00,05:00,06:00,07:00,08:00,09:00,10:00"));
+
+    // 05:59, do am 50% (giua nguong): den 06:00 tuoi dung mot chu ky
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    device_logic_set_param("AUTO_ENABLED", "ON");
+    device_logic_set_param("WATER_DURATION_SEC", "10");
+    s = make_sample("a1b2.1", 0, 50, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    tick(59);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    tick(1);                                               // 06:00:00
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(10);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    tick(50);                                              // het phut 06:00
+    CHECK(info_is("PUMP_STATE", "OFF"));                   // chi mot lan
+
+    // Ngay hom sau: mau moi luc 05:59, 06:00 tuoi lai
+    tick(24 * 3600 - 120);
+    s = make_sample("a1b2.2", 0, 70, 0, 0, 0);             // = HMAX van tuoi
+    device_logic_apply_snapshot(&s);
+    tick(60);
+    CHECK(info_is("PUMP_STATE", "ON"));
+
+    // Do am > HMAX: khong tuoi
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    device_logic_set_param("AUTO_ENABLED", "ON");
+    s = make_sample("a1b2.1", 0, 75, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    tick(120);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // Khong co mau con han: khong tuoi
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    device_logic_set_param("AUTO_ENABLED", "ON");
+    tick(120);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // AUTO_ENABLED=OFF: khong tuoi theo lich
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    s = make_sample("a1b2.1", 0, 50, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    tick(120);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // Dang override luc 06:00: bo qua moc do, khong tuoi bu
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    device_logic_set_param("AUTO_ENABLED", "ON");
+    s = make_sample("a1b2.1", 0, 50, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    tick(30);
+    device_logic_manual("PUMP_OFF", "-");                  // override toi 06:00:30
+    tick(120);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // Bom tu dong dang chay luc 06:00: khong mo them chu ky
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    device_logic_set_param("AUTO_ENABLED", "ON");
+    device_logic_set_param("WATER_DURATION_SEC", "90");
+    s = make_sample("a1b2.1", 0, 25, 0, 0, 0);             // 05:59 bat bom
+    device_logic_apply_snapshot(&s);
+    tick(89);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(1);                                               // 06:00:30 het 90s
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    tick(30);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
+
+    test_irrigation_schedule();
 
     test_fertilizer_sample_evaluated_once();
 

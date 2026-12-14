@@ -43,6 +43,7 @@ typedef struct {
     int pump_source;             // PUMP_SRC_*: bom dang chay do dau
     time_t manual_override_until; // Thời điểm hết hạn override
     SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
+    int schedule_last_day[MAX_SCHEDULES]; // Ngay (nam*1000+yday) moc lich da chay
     
     IrrigationConfig config;
 } IrrigationDevice;
