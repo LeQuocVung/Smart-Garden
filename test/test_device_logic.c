@@ -1,0 +1,174 @@
+// Test tu dong cho Device Logic (Nguoi 3). Chay: make test
+// Dung dong ho gia (test/fake_clock.c) de chay nhanh hang tram giay.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "device_logic.h"
+#include "fake_clock.h"
+
+static int g_checks = 0;
+static int g_failures = 0;
+
+#define CHECK(cond) do { \
+    g_checks++; \
+    if (!(cond)) { \
+        g_failures++; \
+        printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+    } \
+} while (0)
+
+// 2026-12-15 05:59:00 UTC; test dat TZ=UTC nen gio cuc bo = UTC
+#define WALL_0559 ((time_t)1797314340)
+
+static char g_info[2048];
+
+// Lay gia tri cua key trong chuoi INFO "K=V;K=V"
+static const char *info_get(const char *key) {
+    static char value[256];
+    char buf[2048];
+    if (device_logic_get_info(buf, sizeof(buf)) != 0) return NULL;
+    snprintf(g_info, sizeof(g_info), "%s", buf);
+    size_t key_len = strlen(key);
+    char *save = NULL;
+    for (char *tok = strtok_r(buf, ";", &save); tok; tok = strtok_r(NULL, ";", &save)) {
+        if (strncmp(tok, key, key_len) == 0 && tok[key_len] == '=') {
+            snprintf(value, sizeof(value), "%s", tok + key_len + 1);
+            return value;
+        }
+    }
+    return NULL;
+}
+
+static int info_is(const char *key, const char *expected) {
+    const char *v = info_get(key);
+    if (!v || strcmp(v, expected) != 0) {
+        printf("  INFO %s=%s (mong doi %s) | %s\n", key, v ? v : "(khong co)", expected, g_info);
+        return 0;
+    }
+    return 1;
+}
+
+static void tick(int seconds) {
+    for (int i = 0; i < seconds; i++) {
+        fake_clock_advance(1);
+        device_logic_update();
+    }
+}
+
+static void start_device(const char *id, DeviceType type) {
+    DeviceConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    snprintf(cfg.device_id, sizeof(cfg.device_id), "%s", id);
+    snprintf(cfg.device_name, sizeof(cfg.device_name), "Test %s", id);
+    cfg.type = type;
+    fake_clock_set(1000, WALL_0559);
+    device_logic_init(&cfg);
+}
+
+static SensorSnapshot make_sample(const char *sample_id, unsigned age,
+                                  double h, double n, double p, double k) {
+    SensorSnapshot s;
+    memset(&s, 0, sizeof(s));
+    snprintf(s.source_id, sizeof(s.source_id), "DEV-S01");
+    snprintf(s.sample_id, sizeof(s.sample_id), "%s", sample_id);
+    s.humidity = h;
+    s.nitrogen = n;
+    s.phosphorus = p;
+    s.potassium = k;
+    s.age_sec = age;
+    s.timestamp = 0;
+    s.valid = 1;
+    return s;
+}
+
+// ---------------------------------------------------------------- Irrigation
+
+static void test_irrigation_manual_and_timer(void) {
+    printf("irrigation: manual, timer, power off\n");
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(device_logic_manual("PUMP_ON", "-") == -4); // dang tat nguon
+    device_logic_set_power(1);
+    CHECK(device_logic_set_param("WATER_DURATION_SEC", "10") == 0);
+    CHECK(device_logic_manual("PUMP_ON", "-") == 0);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(9);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(1);
+    CHECK(info_is("PUMP_STATE", "OFF")); // tu tat sau WATER_DURATION_SEC
+    CHECK(device_logic_manual("PUMP_ON", "-") == 0);
+    device_logic_set_power(0);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    CHECK(device_logic_manual("BAD_ACTION", "-") != 0);
+}
+
+static void test_irrigation_duplicate_sample(void) {
+    printf("irrigation: mau lap duoc ACK\n");
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    SensorSnapshot s = make_sample("a1b2.1", 2, 45, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == 0);
+    CHECK(device_logic_apply_snapshot(&s) == 0);
+    CHECK(info_get("CURRENT_HUMIDITY") != NULL && atof(info_get("CURRENT_HUMIDITY")) == 45.0);
+}
+
+// ---------------------------------------------------------------- Fertilizer
+
+static void test_fertilizer_manual_cycle(void) {
+    printf("fertilizer: manual cycle va cooldown\n");
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    device_logic_set_power(1);
+    CHECK(device_logic_manual("FERTILIZE", "-") == 0);
+    CHECK(info_is("FERTILIZING", "YES"));
+    CHECK(device_logic_manual("FERTILIZE", "-") == -4); // dang bon
+    tick(5);
+    CHECK(info_is("FERTILIZING", "NO"));
+    CHECK(device_logic_manual("FERTILIZE", "-") == -4); // dang nghi 60s
+    tick(60);
+    CHECK(device_logic_manual("FERTILIZE", "-") == 0);
+    device_logic_set_power(0);
+    CHECK(info_is("FERTILIZING", "NO"));
+}
+
+// ---------------------------------------------------------------- Light
+
+static void test_light_schedule(void) {
+    printf("light: lich, qua nua dem, manual override\n");
+    start_device("DEV-L01", DEVICE_LIGHT);
+    device_logic_set_power(1);
+    CHECK(device_logic_set_param("SCHEDULE", "06:00-07:00") == 0);
+    CHECK(device_logic_set_param("SCHEDULE_ENABLED", "ON") == 0);
+    tick(1); // 05:59:01
+    CHECK(info_is("LIGHT_STATE", "OFF"));
+    tick(60); // 06:00:01
+    CHECK(info_is("LIGHT_STATE", "ON"));
+
+    CHECK(device_logic_manual("LIGHT_OFF", "-") == 0);
+    tick(30);
+    CHECK(info_is("LIGHT_STATE", "OFF")); // dang override
+    tick(31);
+    CHECK(info_is("LIGHT_STATE", "ON"));  // het override, theo lich
+
+    CHECK(device_logic_set_param("SCHEDULE", "22:00-06:30") == 0); // qua nua dem
+    tick(1);
+    CHECK(info_is("LIGHT_STATE", "ON"));  // 06:02 < 06:30
+    tick(30 * 60);
+    CHECK(info_is("LIGHT_STATE", "OFF")); // 06:32
+
+    CHECK(device_logic_set_param("SCHEDULE", "25:00-07:00") != 0);
+    device_logic_set_power(0);
+    CHECK(info_is("LIGHT_STATE", "OFF"));
+}
+
+int main(void) {
+    setenv("TZ", "UTC", 1);
+    tzset();
+
+    test_irrigation_manual_and_timer();
+    test_irrigation_duplicate_sample();
+    test_fertilizer_manual_cycle();
+    test_light_schedule();
+
+    printf("\n%d/%d kiem tra dat\n", g_checks - g_failures, g_checks);
+    return g_failures == 0 ? 0 : 1;
+}

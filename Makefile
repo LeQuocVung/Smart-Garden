@@ -28,4 +28,13 @@ test_app: $(OBJS) src/test_main.c
 
 # Rule dọn dẹp
 clean:
-	rm -f src/common/*.o src/device_logic/*.o test_app
+	rm -f src/common/*.o src/device_logic/*.o test_app test_logic
+# Test tu dong cho Device Logic: dung dong ho gia thay cho logic_clock.c
+TEST_LOGIC_SRCS = $(filter-out src/device_logic/logic_clock.c,$(SRCS)) \
+                  test/fake_clock.c test/test_device_logic.c
+
+test_logic: $(TEST_LOGIC_SRCS)
+	$(CC) $(CFLAGS) -Itest $(TEST_LOGIC_SRCS) -o test_logic
+
+test: test_logic
+	./test_logic
