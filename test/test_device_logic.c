@@ -804,12 +804,50 @@ static void test_persistence(void) {
     remove("test_runtime/blocker");
 }
 
+// ---------------------------------------------------------------- config/*.conf
+
+static void test_sample_config_files(void) {
+    printf("config/*.conf: doc duoc va dung gia tri\n");
+    SensorSnapshot s;
+
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    restart_device("DEV-I01", DEVICE_IRRIGATION, "config/irrigation.conf");
+    CHECK(info_is("HMIN", "30") && info_is("HMAX", "70") && info_is("WATER_DURATION_SEC", "10"));
+    CHECK(info_is("SCHEDULE", "06:00,17:30") && info_is("AUTO_ENABLED", "ON"));
+    device_logic_set_power(1);
+    s = make_sample("a1b2.1", 2, 25, 0, 0, 0);               // nguon DEV-S01 tu file
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK && info_is("PUMP_STATE", "ON"));
+
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    restart_device("DEV-F01", DEVICE_FERTILIZER, "config/fertilizer.conf");
+    CHECK(info_is("NMIN", "20") && info_is("PMIN", "15") && info_is("KMIN", "25"));
+    CHECK(info_is("FERTILIZER_MASS_G", "12.5") && info_is("AUTO_ENABLED", "ON"));
+
+    start_device("DEV-L01", DEVICE_LIGHT);
+    restart_device("DEV-L01", DEVICE_LIGHT, "config/light.conf");
+    CHECK(info_is("POWER_WATT", "60") && info_is("SCHEDULE", "18:00-22:00"));
+    CHECK(info_is("SCHEDULE_ENABLED", "ON"));
+
+    start_device("DEV-S01", DEVICE_SENSOR);
+    restart_device("DEV-S01", DEVICE_SENSOR, "config/sensor.conf");
+    device_logic_set_power(1);
+    CHECK(info_is("SAMPLE_INTERVAL_MIN", "5") && info_is("HUMIDITY", "45") && info_is("K", "25"));
+
+    start_device("DEV-S01", DEVICE_SENSOR);
+    restart_device("DEV-S01", DEVICE_SENSOR, "config/sensor_demo.conf");
+    device_logic_set_power(1);
+    CHECK(info_is("SAMPLE_INTERVAL_MIN", "1") && info_is("HUMIDITY", "25") && info_is("N", "15"));
+    tick(60);
+    CHECK(info_is("HUMIDITY", "75"));
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
     system("rm -rf test_runtime data");
     test_persistence();
+    test_sample_config_files();
     test_startup_config();
     test_sensor();
     test_info_keys();
