@@ -264,11 +264,21 @@ int irrigation_apply_snapshot(const SensorSnapshot *sample) {
 }
 
 int irrigation_get_info(char *buffer, size_t capacity) {
+    time_t now = logic_mono_now();
     pthread_mutex_lock(&irr_mutex);
     char schedule[MAX_SCHEDULES * 6 + 1];
+    char humidity[32];
     format_schedule_list(schedule, sizeof(schedule));
+    // Chua nhan mau nao thi do am la '-' (file 00 muc 3.7)
+    if (g_irr.sample.has_sample) {
+        snprintf(humidity, sizeof(humidity), "%g", g_irr.current_humidity);
+    } else {
+        snprintf(humidity, sizeof(humidity), "%s", VAL_NONE);
+    }
+    // Khoa INFO theo file 031 muc 5.7
     snprintf(buffer, capacity,
-        "POWER=%s;PUMP_STATE=%s;AUTO_ENABLED=%s;HMIN=%.1f;HMAX=%.1f;SCHEDULE=%s;WATER_DURATION_SEC=%d;CURRENT_HUMIDITY=%.1f;SENSOR_VALID=%d",
+        "POWER=%s;PUMP_STATE=%s;AUTO_ENABLED=%s;HMIN=%g;HMAX=%g;SCHEDULE=%s;"
+        "WATER_DURATION_SEC=%d;CURRENT_HUMIDITY=%s;SENSOR_DATA_VALID=%s",
         g_irr.power_on ? "ON" : "OFF",
         g_irr.pump_on ? "ON" : "OFF",
         g_irr.config.auto_enabled ? "ON" : "OFF",
@@ -276,8 +286,8 @@ int irrigation_get_info(char *buffer, size_t capacity) {
         g_irr.config.hmax,
         schedule,
         g_irr.config.water_duration_sec,
-        g_irr.current_humidity,
-        g_irr.sensor_data_valid
+        humidity,
+        snapshot_is_fresh(&g_irr.sample, now) ? "YES" : "NO"
     );
     pthread_mutex_unlock(&irr_mutex);
     return 0;

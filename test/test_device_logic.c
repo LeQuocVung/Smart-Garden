@@ -243,14 +243,14 @@ static void test_humidity_range(void) {
     start_device("DEV-I01", DEVICE_IRRIGATION);              // 30,70
     CHECK(device_logic_set_param("HMIN", "80") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "80,90") == DL_OK);
-    CHECK(info_is("HMIN", "80.0") && info_is("HMAX", "90.0"));
+    CHECK(info_is("HMIN", "80") && info_is("HMAX", "90"));
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "50,40") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "50,50") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "10") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "10,20,30") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "-1,20") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "10,abc") == DL_ERR_INVALID_ARG);
-    CHECK(info_is("HMIN", "80.0") && info_is("HMAX", "90.0")); // giu nguyen khi sai
+    CHECK(info_is("HMIN", "80") && info_is("HMAX", "90")); // giu nguyen khi sai
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "0,100") == DL_OK);
 }
 
@@ -279,7 +279,7 @@ static void test_sample_validation(void) {
     CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
     s = make_sample("a1b2.1", 2, -1, 0, 0, 0);
     CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
-    CHECK(info_get("CURRENT_HUMIDITY") != NULL && atof(info_get("CURRENT_HUMIDITY")) == 0.0);
+    CHECK(info_is("CURRENT_HUMIDITY", "-") && info_is("SENSOR_DATA_VALID", "NO")); // chua co mau hop le
 
     s = make_sample("a1b2.5", 600, 45, 0, 0, 0);                     // con han 60s
     CHECK(device_logic_apply_snapshot(&s) == DL_OK);
@@ -419,6 +419,34 @@ static void setup_auto_fertilizer(void) {
     start_device("DEV-F01", DEVICE_FERTILIZER);
     device_logic_set_power(1);
     device_logic_set_param("AUTO_ENABLED", "ON");   // NMIN 20, PMIN 15, KMIN 25
+}
+
+static void test_info_keys(void) {
+    printf("INFO: khoa va dinh dang theo file 031\n");
+    SensorSnapshot s;
+
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(info_is("POWER", "OFF") && info_is("PUMP_STATE", "OFF"));
+    CHECK(info_is("HMIN", "30") && info_is("HMAX", "70"));
+    CHECK(info_is("SCHEDULE", "06:00,17:30") && info_is("WATER_DURATION_SEC", "10"));
+    CHECK(info_is("CURRENT_HUMIDITY", "-") && info_is("SENSOR_DATA_VALID", "NO"));
+    CHECK(info_get("SENSOR_VALID") == NULL);
+    s = make_sample("a1b2.1", 650, 45.5, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("CURRENT_HUMIDITY", "45.5") && info_is("SENSOR_DATA_VALID", "YES"));
+    tick(10);                                            // het han
+    CHECK(info_is("CURRENT_HUMIDITY", "45.5") && info_is("SENSOR_DATA_VALID", "NO"));
+
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    CHECK(info_is("FERTILIZING", "NO") && info_is("AUTO_ENABLED", "OFF"));
+    CHECK(info_is("NMIN", "20") && info_is("PMIN", "15") && info_is("KMIN", "25"));
+    CHECK(info_is("CURRENT_N", "-") && info_is("CURRENT_P", "-") && info_is("CURRENT_K", "-"));
+    CHECK(info_is("CONCENTRATION_G_PER_L", "2.5") && info_is("VOLUME_L", "5"));
+    CHECK(info_is("FERTILIZER_MASS_G", "12.5"));
+    CHECK(info_get("MASS_G") == NULL);
+    s = make_sample("a1b2.1", 2, 0, 30, 20, 25);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("CURRENT_N", "30") && info_is("CURRENT_P", "20") && info_is("CURRENT_K", "25"));
 }
 
 static int count_cycles(int seconds) {
@@ -577,6 +605,7 @@ int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
+    test_info_keys();
     test_irrigation_schedule();
 
     test_fertilizer_sample_evaluated_once();

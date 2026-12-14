@@ -164,15 +164,28 @@ int fertilizer_apply_snapshot(const SensorSnapshot *sample) {
 int fertilizer_get_info(char *buffer, size_t capacity) {
     pthread_mutex_lock(&fert_mutex);
     double mass = g_fert.config.concentration_g_per_l * g_fert.config.volume_l;
-    
-    snprintf(buffer, capacity, 
-        "POWER=%s;FERTILIZING=%s;AUTO_ENABLED=%s;NMIN=%.1f;PMIN=%.1f;KMIN=%.1f;CURRENT_N=%.1f;CURRENT_P=%.1f;CURRENT_K=%.1f;MASS_G=%.1f",
+    char n[32], p[32], k[32];
+    // Chua nhan mau nao thi N/P/K la '-' (file 00 muc 3.7)
+    if (g_fert.sample.has_sample) {
+        snprintf(n, sizeof(n), "%g", g_fert.current_n);
+        snprintf(p, sizeof(p), "%g", g_fert.current_p);
+        snprintf(k, sizeof(k), "%g", g_fert.current_k);
+    } else {
+        snprintf(n, sizeof(n), "%s", VAL_NONE);
+        snprintf(p, sizeof(p), "%s", VAL_NONE);
+        snprintf(k, sizeof(k), "%s", VAL_NONE);
+    }
+    // Khoa INFO theo file 031 muc 6.7: C, V va khoi luong phan
+    snprintf(buffer, capacity,
+        "POWER=%s;FERTILIZING=%s;AUTO_ENABLED=%s;NMIN=%g;PMIN=%g;KMIN=%g;"
+        "CURRENT_N=%s;CURRENT_P=%s;CURRENT_K=%s;"
+        "CONCENTRATION_G_PER_L=%g;VOLUME_L=%g;FERTILIZER_MASS_G=%g",
         g_fert.power_on ? "ON" : "OFF",
         g_fert.fertilizing ? "YES" : "NO",
         g_fert.config.auto_enabled ? "ON" : "OFF",
         g_fert.config.nmin, g_fert.config.pmin, g_fert.config.kmin,
-        g_fert.current_n, g_fert.current_p, g_fert.current_k,
-        mass
+        n, p, k,
+        g_fert.config.concentration_g_per_l, g_fert.config.volume_l, mass
     );
     pthread_mutex_unlock(&fert_mutex);
     return 0;
