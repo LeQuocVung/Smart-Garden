@@ -19,7 +19,7 @@ int irrigation_init(void) {
     g_irr.sensor_data_valid = 0;
     g_irr.pump_start_time = 0;
     g_irr.manual_override_until = 0;
-    memset(g_irr.last_sample_id, 0, sizeof(g_irr.last_sample_id));
+    snapshot_tracker_init(&g_irr.sample);
 
     // Cấu hình mặc định
     g_irr.config.hmin = 30.0;
@@ -102,6 +102,14 @@ int irrigation_set_param(const char *key, const char *value) {
             ret = -1;
         }
     }
+    else if (strcmp(key, PARAM_SENSOR_SOURCE_ID) == 0) {
+        // Sensor cung vuon duoc phep gui SENSOR_SAMPLE (file 00 muc 3.8)
+        if (snapshot_set_source(&g_irr.sample, value) == 0) {
+            if (!g_irr.sample.has_sample) g_irr.sensor_data_valid = 0;
+        } else {
+            ret = -1;
+        }
+    }
     else {
         ret = -2; // Không hỗ trợ param này
     }
@@ -138,23 +146,26 @@ int irrigation_manual(const char *action) {
 }
 
 int irrigation_apply_snapshot(const SensorSnapshot *sample) {
-    if (!sample || !sample->valid) return -1;
-    
+    if (!sample) return -1;
+    time_t now = logic_mono_now();
+
     pthread_mutex_lock(&irr_mutex);
-    
-    // Chống lặp: Nếu mẫu này đã xử lý rồi thì bỏ qua
-    if (strcmp(g_irr.last_sample_id, sample->sample_id) == 0) {
-        pthread_mutex_unlock(&irr_mutex);
-        return 0; // Coi như thành công để Client không gửi lại
+
+    // Kiem tra nguon, SAMPLE_ID, tuoi mau, mien do am va mau lap
+    int rc = snapshot_accept(&g_irr.sample, sample, SNAPSHOT_NEED_HUMIDITY, now);
+    if (rc == SNAPSHOT_NEW) {
+        g_irr.current_humidity = sample->humidity;
+        g_irr.sensor_data_valid = 1;
+        log_dev("RELAY", "SAMPLE_ACCEPTED", sample->sample_id);
+        rc = 0;
+    } else if (rc == SNAPSHOT_DUPLICATE) {
+        rc = 0; // ACK nhung khong gia han, khong kich hoat lai
+    } else {
+        log_dev("RELAY", "SAMPLE_REJECTED", rc == -4 ? "NO_SENSOR_SOURCE_ID" : "INVALID_SAMPLE");
     }
 
-    g_irr.current_humidity = sample->humidity;
-    g_irr.sensor_data_valid = 1;
-    g_irr.last_sensor_update = logic_mono_now(); // Lưu thời điểm nhận
-    strncpy(g_irr.last_sample_id, sample->sample_id, sizeof(g_irr.last_sample_id) - 1);
-
     pthread_mutex_unlock(&irr_mutex);
-    return 0;
+    return rc;
 }
 
 int irrigation_get_info(char *buffer, size_t capacity) {
@@ -192,7 +203,7 @@ int irrigation_update(void) {
     if (g_irr.power_on && g_irr.config.auto_enabled && now >= g_irr.manual_override_until) {
         
         // Kiểm tra dữ liệu cảm biến có còn "tươi" không (không quá 660 giây)
-        if (g_irr.sensor_data_valid && (now - g_irr.last_sensor_update <= SENSOR_FRESH_SEC)) {
+        if (g_irr.sensor_data_valid && snapshot_is_fresh(&g_irr.sample, now)) {
             
             // Nếu độ ẩm dưới HMIN -> Bật bơm
             if (g_irr.current_humidity < g_irr.config.hmin) {

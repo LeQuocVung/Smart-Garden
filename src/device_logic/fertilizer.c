@@ -20,7 +20,7 @@ int fertilizer_init(void) {
     g_fert.fertilize_start_time = 0;
     g_fert.cooldown_until = 0;
     g_fert.manual_override_until = 0;
-    memset(g_fert.last_sample_id, 0, sizeof(g_fert.last_sample_id));
+    snapshot_tracker_init(&g_fert.sample);
 
     // Cấu hình mặc định
     g_fert.config.nmin = 20.0;
@@ -74,6 +74,14 @@ int fertilizer_set_param(const char *key, const char *value) {
     else if (strcmp(key, PARAM_AUTO_ENABLED) == 0) {
         if (parse_on_off(value, &flag) == 0) g_fert.config.auto_enabled = flag; else ret = -1;
     }
+    else if (strcmp(key, PARAM_SENSOR_SOURCE_ID) == 0) {
+        // Sensor cung vuon duoc phep gui SENSOR_SAMPLE (file 00 muc 3.8)
+        if (snapshot_set_source(&g_fert.sample, value) == 0) {
+            if (!g_fert.sample.has_sample) g_fert.sensor_data_valid = 0;
+        } else {
+            ret = -1;
+        }
+    }
     else {
         ret = -2;
     }
@@ -109,25 +117,29 @@ int fertilizer_manual(const char *action) {
 }
 
 int fertilizer_apply_snapshot(const SensorSnapshot *sample) {
-    if (!sample || !sample->valid) return -1;
-    
+    if (!sample) return -1;
+    time_t now = logic_mono_now();
+
     pthread_mutex_lock(&fert_mutex);
-    
-    // Chống lặp
-    if (strcmp(g_fert.last_sample_id, sample->sample_id) == 0) {
-        pthread_mutex_unlock(&fert_mutex);
-        return 0; 
+
+    // Kiem tra nguon, SAMPLE_ID, tuoi mau, du ca N/P/K hop le va mau lap.
+    // Mau sai thi giu nguyen snapshot cu (file 031 muc 6.4).
+    int rc = snapshot_accept(&g_fert.sample, sample, SNAPSHOT_NEED_NPK, now);
+    if (rc == SNAPSHOT_NEW) {
+        g_fert.current_n = sample->nitrogen;
+        g_fert.current_p = sample->phosphorus;
+        g_fert.current_k = sample->potassium;
+        g_fert.sensor_data_valid = 1;
+        log_dev("RELAY", "SAMPLE_ACCEPTED", sample->sample_id);
+        rc = 0;
+    } else if (rc == SNAPSHOT_DUPLICATE) {
+        rc = 0; // ACK nhung khong gia han, khong kich hoat lai
+    } else {
+        log_dev("RELAY", "SAMPLE_REJECTED", rc == -4 ? "NO_SENSOR_SOURCE_ID" : "INVALID_SAMPLE");
     }
 
-    g_fert.current_n = sample->nitrogen;
-    g_fert.current_p = sample->phosphorus;
-    g_fert.current_k = sample->potassium;
-    g_fert.sensor_data_valid = 1;
-    g_fert.last_sensor_update = logic_mono_now();
-    strncpy(g_fert.last_sample_id, sample->sample_id, sizeof(g_fert.last_sample_id) - 1);
-
     pthread_mutex_unlock(&fert_mutex);
-    return 0;
+    return rc;
 }
 
 int fertilizer_get_info(char *buffer, size_t capacity) {
@@ -172,7 +184,7 @@ int fertilizer_update(void) {
         }
 
         // Kiểm tra dữ liệu cảm biến
-        if (g_fert.sensor_data_valid && (now - g_fert.last_sensor_update <= SENSOR_FRESH_SEC)) {
+        if (g_fert.sensor_data_valid && snapshot_is_fresh(&g_fert.sample, now)) {
             
             // Nếu bất kỳ chỉ số nào dưới ngưỡng -> Kích hoạt bón
             if (g_fert.current_n < g_fert.config.nmin || 

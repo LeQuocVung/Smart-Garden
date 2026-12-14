@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
 #include "device_logic.h"
 #include "fake_clock.h"
 
@@ -64,6 +65,9 @@ static void start_device(const char *id, DeviceType type) {
     cfg.type = type;
     fake_clock_set(1000, WALL_0559);
     device_logic_init(&cfg);
+    if (type == DEVICE_IRRIGATION || type == DEVICE_FERTILIZER) {
+        device_logic_set_param("SENSOR_SOURCE_ID", "DEV-S01");
+    }
 }
 
 static SensorSnapshot make_sample(const char *sample_id, unsigned age,
@@ -250,9 +254,69 @@ static void test_humidity_range(void) {
     CHECK(device_logic_set_param("HUMIDITY_RANGE", "0,100") == DL_OK);
 }
 
+// ---------------------------------------------------------------- SENSOR_SAMPLE
+
+static void test_sample_validation(void) {
+    printf("SENSOR_SAMPLE: nguon, SAMPLE_ID, tuoi, mien gia tri, mau lap\n");
+    SensorSnapshot s;
+
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    s = make_sample("a1b2.1", 2, 45, 0, 0, 0);
+    s.valid = 0;
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("a1b2.1", 2, 45, 0, 0, 0);
+    snprintf(s.source_id, sizeof(s.source_id), "DEV-S02");          // vuon khac
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("abc", 2, 45, 0, 0, 0);                          // sai SAMPLE_ID
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("xyz.1", 2, 45, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("a1b2.0", 2, 45, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("a1b2.1", 700, 45, 0, 0, 0);                     // qua 660s
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("a1b2.1", 2, 150, 0, 0, 0);                      // do am > 100
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("a1b2.1", 2, -1, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    CHECK(info_get("CURRENT_HUMIDITY") != NULL && atof(info_get("CURRENT_HUMIDITY")) == 0.0);
+
+    s = make_sample("a1b2.5", 600, 45, 0, 0, 0);                     // con han 60s
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    s = make_sample("a1b2.5", 0, 10, 0, 0, 0);                       // lap: ACK, khong doi
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    s = make_sample("a1b2.4", 0, 10, 0, 0, 0);                       // cu hon: ACK, khong doi
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(atof(info_get("CURRENT_HUMIDITY")) == 45.0);
+    s = make_sample("ffff.1", 0, 20, 0, 0, 0);                       // Sensor chay lai
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(atof(info_get("CURRENT_HUMIDITY")) == 20.0);
+
+    // Chua cau hinh SENSOR_SOURCE_ID: khong the kiem tra nguon
+    DeviceConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    snprintf(cfg.device_id, sizeof(cfg.device_id), "DEV-I01");
+    cfg.type = DEVICE_IRRIGATION;
+    device_logic_init(&cfg);
+    s = make_sample("a1b2.1", 2, 45, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_STATE);
+    CHECK(device_logic_set_param("SENSOR_SOURCE_ID", "DEV|S01") == DL_ERR_INVALID_ARG);
+
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    s = make_sample("a1b2.1", 2, 0, 15, 10, 1500);                   // K > 1000
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("a1b2.1", 2, 0, 15, NAN, 20);
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_ARG);
+    s = make_sample("a1b2.1", 2, 0, 15, 10, 20);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(atof(info_get("CURRENT_K")) == 20.0);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
+
+    test_sample_validation();
 
     test_humidity_range();
 

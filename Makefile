@@ -11,7 +11,8 @@ SRCS = src/common/logger.c \
        src/device_logic/device_config.c \
        src/device_logic/device_state.c \
        src/device_logic/logic_clock.c \
-       src/device_logic/param_parse.c
+       src/device_logic/param_parse.c \
+       src/device_logic/sensor_snapshot.c
 
 OBJS = $(SRCS:.c=.o)
 

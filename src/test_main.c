@@ -11,7 +11,7 @@ SensorSnapshot create_dummy_snapshot(double hum, double n, double p, double k) {
     SensorSnapshot s;
     strcpy(s.source_id, "DEV-S01");
     // Thêm counter để ID luôn khác nhau (tránh lỗi chống lặp mẫu)
-    sprintf(s.sample_id, "SAMPLE-%ld-%d", (long)time(NULL), ++counter); 
+    sprintf(s.sample_id, "a1b2.%d", ++counter); // Dinh dang boot_id.sequence
     s.humidity = hum;
     s.nitrogen = n;
     s.phosphorus = p;
@@ -39,6 +39,7 @@ int main() {
     printf("\n2. TEST IRRIGATION (Load config/irrigation.conf)\n");
     DeviceConfig config_i = {"DEV-I01", "My Irrigation", DEVICE_IRRIGATION, "config/irrigation.conf", ""};
     device_logic_init(&config_i);
+    device_logic_set_param("SENSOR_SOURCE_ID", "DEV-S01");
     device_logic_set_power(1);
     
     // Test đọc config: HMIN và HMAX phải tự động lấy từ file (30.0 và 70.0)
@@ -64,6 +65,7 @@ int main() {
     printf("\n3. TEST FERTILIZER (Load config/fertilizer.conf)\n");
     DeviceConfig config_f = {"DEV-F01", "My Fertilizer", DEVICE_FERTILIZER, "config/fertilizer.conf", ""};
     device_logic_init(&config_f);
+    device_logic_set_param("SENSOR_SOURCE_ID", "DEV-S01");
     device_logic_set_power(1);
     
     // Test đọc config: NMIN, PMIN, KMIN tự động lấy từ file

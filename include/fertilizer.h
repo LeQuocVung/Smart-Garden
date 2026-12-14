@@ -26,13 +26,12 @@ typedef struct {
     double current_p;
     double current_k;
     int sensor_data_valid;
-    time_t last_sensor_update;
     
     time_t fertilize_start_time;  // Thời điểm bắt đầu bón
     time_t cooldown_until;        // Thời điểm hết cooldown
     time_t manual_override_until; // Thời gian đè lệnh tay
     
-    char last_sample_id[54];      // Chống lặp mẫu
+    SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
     
     FertilizerConfig config;
 } FertilizerDevice;

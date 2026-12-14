@@ -32,11 +32,10 @@ typedef struct {
     
     double current_humidity;
     int sensor_data_valid;
-    time_t last_sensor_update;
     
     time_t pump_start_time;      // Thời điểm bật bơm (để đếm ngược thời gian tưới)
     time_t manual_override_until; // Thời điểm hết hạn override
-    char last_sample_id[54];     // Chống lặp mẫu
+    SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
     
     IrrigationConfig config;
 } IrrigationDevice;
