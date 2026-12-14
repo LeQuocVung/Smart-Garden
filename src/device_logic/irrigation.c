@@ -236,6 +236,14 @@ int irrigation_update(void) {
         stop_pump("TIMER", "DURATION_ELAPSED");
     }
 
+    // Mau het han: dung bom dang chay do tu dong hoac lich (file 031 muc 10.3).
+    // Bom bat bang tay khong phu thuoc mau nen giu nguyen.
+    if (g_irr.pump_on &&
+        (g_irr.pump_source == PUMP_SRC_AUTO || g_irr.pump_source == PUMP_SRC_SCHEDULE) &&
+        !snapshot_is_fresh(&g_irr.sample, now)) {
+        stop_pump("AUTO", "SAMPLE_EXPIRED");
+    }
+
     pthread_mutex_unlock(&irr_mutex);
     return 0;
 }

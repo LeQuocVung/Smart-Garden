@@ -386,9 +386,37 @@ static void test_irrigation_sample_evaluated_once(void) {
     CHECK(info_is("PUMP_STATE", "OFF"));
 }
 
+static void test_irrigation_stale_sample_stops_pump(void) {
+    printf("irrigation: mau het han dung bom tu dong\n");
+    SensorSnapshot s;
+
+    setup_auto_irrigation();
+    device_logic_set_param("WATER_DURATION_SEC", "3600");
+    s = make_sample("a1b2.1", 600, 25, 0, 0, 0);   // con han 60s
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(59);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(1);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);  // gui lai khong gia han
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // Bom bat tay van chay den het thoi luong du mau het han
+    setup_auto_irrigation();
+    device_logic_set_param("WATER_DURATION_SEC", "3600");
+    s = make_sample("a1b2.1", 600, 50, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    CHECK(device_logic_manual("PUMP_ON", "-") == DL_OK);
+    tick(120);
+    CHECK(info_is("PUMP_STATE", "ON"));
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
+
+    test_irrigation_stale_sample_stops_pump();
 
     test_sample_validation();
     test_irrigation_sample_evaluated_once();
