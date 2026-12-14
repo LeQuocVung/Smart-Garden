@@ -601,10 +601,76 @@ static void test_irrigation_schedule(void) {
     CHECK(info_is("PUMP_STATE", "OFF"));
 }
 
+// ---------------------------------------------------------------- Sensor
+
+static void test_sensor(void) {
+    printf("sensor: nguon, SAMPLE_ID, tuoi mau, INFO\n");
+    char first_id[64], boot[64];
+    unsigned long seq = 0;
+
+    start_device("DEV-S01", DEVICE_SENSOR);
+    CHECK(info_is("POWER", "OFF") && info_is("SENSOR_DATA_VALID", "NO"));
+    CHECK(info_is("HUMIDITY", "-") && info_is("N", "-") && info_is("SAMPLE_ID", "-"));
+    CHECK(info_is("SAMPLE_AGE_SEC", "-") && info_is("LAST_UPDATE", "-"));
+    CHECK(info_is("SAMPLE_INTERVAL_MIN", "5"));
+    tick(600);
+    CHECK(info_is("SAMPLE_ID", "-"));                       // tat thi khong lay mau
+
+    CHECK(device_logic_set_power(1) == DL_OK);              // bat: lay mau ngay
+    CHECK(info_is("POWER", "ON") && info_is("SENSOR_DATA_VALID", "YES"));
+    CHECK(info_is("HUMIDITY", "45") && info_is("N", "30") && info_is("P", "20") && info_is("K", "25"));
+    CHECK(info_is("SAMPLE_AGE_SEC", "0"));
+    CHECK(info_get("LAST_UPDATE") && atol(info_get("LAST_UPDATE")) == (long)WALL_0559 + 600);
+    snprintf(first_id, sizeof(first_id), "%s", info_get("SAMPLE_ID") ? info_get("SAMPLE_ID") : "");
+    CHECK(snapshot_parse_sample_id(first_id, boot, sizeof(boot), &seq) == 0);
+
+    tick(2);
+    CHECK(info_is("SAMPLE_AGE_SEC", "2") && info_is("SAMPLE_ID", first_id));
+    tick(297);
+    CHECK(info_is("SAMPLE_ID", first_id));                   // chua toi 5 phut
+    tick(1);
+    {
+        char b2[64];
+        unsigned long s2 = 0;
+        const char *id = info_get("SAMPLE_ID");
+        CHECK(id && snapshot_parse_sample_id(id, b2, sizeof(b2), &s2) == 0);
+        CHECK(strcmp(b2, boot) == 0 && s2 == seq + 1);
+        CHECK(info_is("SAMPLE_AGE_SEC", "0"));
+        double h = atof(info_get("HUMIDITY"));
+        CHECK(h >= 43.0 && h <= 47.0);                      // bien dong nho
+        CHECK(h * 10 == (double)(long)(h * 10));            // lam tron 0.1
+    }
+
+    // Doi chu ky
+    CHECK(device_logic_set_param("SAMPLE_INTERVAL_MIN", "1") == DL_OK);
+    tick(60);
+    {
+        char b3[64];
+        unsigned long s3 = 0;
+        CHECK(snapshot_parse_sample_id(info_get("SAMPLE_ID"), b3, sizeof(b3), &s3) == 0 && s3 == seq + 2);
+    }
+
+    // Tat: '-' va dung lay mau; bat lai: mau moi ngay
+    CHECK(device_logic_set_power(0) == DL_OK);
+    CHECK(info_is("POWER", "OFF") && info_is("HUMIDITY", "-") && info_is("SAMPLE_ID", "-"));
+    tick(300);
+    CHECK(device_logic_set_power(1) == DL_OK);
+    {
+        char b4[64];
+        unsigned long s4 = 0;
+        CHECK(snapshot_parse_sample_id(info_get("SAMPLE_ID"), b4, sizeof(b4), &s4) == 0 && s4 == seq + 3);
+        CHECK(info_is("SAMPLE_AGE_SEC", "0"));
+    }
+
+    CHECK(device_logic_manual("PUMP_ON", "-") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_param("HMIN", "10") == DL_ERR_UNSUPPORTED);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
+    test_sensor();
     test_info_keys();
     test_irrigation_schedule();
 

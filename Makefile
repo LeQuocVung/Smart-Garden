@@ -1,5 +1,6 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -pthread -Iinclude
+LDLIBS = -lm
 
 # Liệt kê các file .c của Người 3
 SRCS = src/common/logger.c \
@@ -22,7 +23,7 @@ all:
 
 # Rule build file test_app
 test_app: $(OBJS) src/test_main.c
-	$(CC) $(CFLAGS) $(OBJS) src/test_main.c -o test_app
+	$(CC) $(CFLAGS) $(OBJS) src/test_main.c -o test_app $(LDLIBS)
 
 # Rule biên dịch từng file .c thành .o (Lưu ý: Phải dùng phím TAB để thụt lề)
 %.o: %.c
@@ -36,7 +37,7 @@ TEST_LOGIC_SRCS = $(filter-out src/device_logic/logic_clock.c,$(SRCS)) \
                   test/fake_clock.c test/test_device_logic.c
 
 test_logic: $(TEST_LOGIC_SRCS)
-	$(CC) $(CFLAGS) -Itest $(TEST_LOGIC_SRCS) -o test_logic
+	$(CC) $(CFLAGS) -Itest $(TEST_LOGIC_SRCS) -o test_logic $(LDLIBS)
 
 test: test_logic
 	./test_logic

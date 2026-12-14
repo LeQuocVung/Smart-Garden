@@ -54,15 +54,7 @@ int device_logic_get_info(char *buffer, size_t capacity) {
     buffer[0] = '\0';
 
     if (g_config.type == DEVICE_SENSOR) {
-        SensorData data;
-        if (sensor_get_data(&data) != 0) {
-            return -3;
-        }
-        snprintf(buffer, capacity, 
-            "HUMIDITY=%.1f;N=%.1f;P=%.1f;K=%.1f;SAMPLE_INTERVAL_MIN=%d;LAST_UPDATE=%ld", 
-            data.humidity, data.nitrogen, data.phosphorus, data.potassium, 
-            data.sample_interval_min, (long)data.last_update
-        );
+        if (sensor_get_info(buffer, capacity) != 0) return DL_ERR_INTERNAL;
     } 
     else if (g_config.type == DEVICE_IRRIGATION) {
         irrigation_get_info(buffer, capacity);
@@ -88,6 +80,7 @@ int device_logic_set_power(int enabled) {
     if (g_config.type == DEVICE_IRRIGATION) return irrigation_set_power(enabled);
     if (g_config.type == DEVICE_FERTILIZER) return fertilizer_set_power(enabled);
     if (g_config.type == DEVICE_LIGHT)      return light_set_power(enabled);
+    if (g_config.type == DEVICE_SENSOR)     return sensor_set_power(enabled);
     return 0;
 }
 
