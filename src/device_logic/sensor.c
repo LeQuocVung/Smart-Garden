@@ -20,6 +20,14 @@ static char g_boot_id[BOOT_ID_HEX_LEN + 1];
 static unsigned long g_sequence = 0;
 static unsigned int g_rand_seed = 1;
 
+// Mau tiep theo lay dung gia tri da dat (gia tri khoi dong hoac dat tay khi test)
+static int g_exact_next = 1;
+// Fixture do am cho demo (file 031 muc 21): cac mau lan luot lay tung gia tri,
+// het danh sach thi giu gia tri cuoi; khi co fixture thi khong sinh ngau nhien.
+static double g_fixture[SENSOR_MAX_FIXTURE];
+static int g_fixture_count = 0;
+static int g_fixture_pos = 0;
+
 static void ensure_boot_id(void) {
     if (g_boot_id[0] != '\0') return;
     unsigned long long value = 0;
@@ -51,7 +59,10 @@ static double round1(double val) {
 
 // Lay mot mau; goi khi dang giu sensor_mutex
 static void take_sample(time_t now_mono) {
-    if (g_sensor.valid) {
+    if (g_fixture_count > 0) {
+        g_sensor.humidity = g_fixture[g_fixture_pos];
+        if (g_fixture_pos < g_fixture_count - 1) g_fixture_pos++;
+    } else if (g_sensor.valid && !g_exact_next) {
         // Bien dong nhe quanh gia tri cu (file 031 muc 4.3)
         g_sensor.humidity   = g_sensor.humidity + random_double(-2.0, 2.0);
         g_sensor.nitrogen   = g_sensor.nitrogen + random_double(-1.0, 1.0);
@@ -63,6 +74,7 @@ static void take_sample(time_t now_mono) {
     g_sensor.phosphorus = round1(clamp(g_sensor.phosphorus, NPK_MIN_MG_KG, NPK_MAX_MG_KG));
     g_sensor.potassium  = round1(clamp(g_sensor.potassium, NPK_MIN_MG_KG, NPK_MAX_MG_KG));
 
+    g_exact_next = 0;
     g_sequence++;
     snprintf(g_sensor.sample_id, sizeof(g_sensor.sample_id), "%s.%lu", g_boot_id, g_sequence);
     g_sensor.last_update = logic_wall_now();
@@ -79,6 +91,9 @@ int sensor_init(int sample_interval_min) {
     pthread_mutex_lock(&sensor_mutex);
     ensure_boot_id();
     memset(&g_sensor, 0, sizeof(g_sensor));
+    g_exact_next = 1;
+    g_fixture_count = 0;
+    g_fixture_pos = 0;
 
     // Gia tri ban dau cua mau dau tien
     g_sensor.humidity = 45.0;
@@ -126,6 +141,42 @@ int sensor_set_interval(int interval_min) {
     pthread_mutex_lock(&sensor_mutex);
     g_sensor.sample_interval_min = interval_min;
     pthread_mutex_unlock(&sensor_mutex);
+    return 0;
+}
+
+static int value_ok(double v, double lo, double hi) {
+    return isfinite(v) && v >= lo && v <= hi;
+}
+
+int sensor_set_simulated_value(const SensorData *data) {
+    if (!data ||
+        !value_ok(data->humidity, HUMIDITY_MIN_PCT, HUMIDITY_MAX_PCT) ||
+        !value_ok(data->nitrogen, NPK_MIN_MG_KG, NPK_MAX_MG_KG) ||
+        !value_ok(data->phosphorus, NPK_MIN_MG_KG, NPK_MAX_MG_KG) ||
+        !value_ok(data->potassium, NPK_MIN_MG_KG, NPK_MAX_MG_KG)) {
+        return -1;
+    }
+    pthread_mutex_lock(&sensor_mutex);
+    g_sensor.humidity = data->humidity;
+    g_sensor.nitrogen = data->nitrogen;
+    g_sensor.phosphorus = data->phosphorus;
+    g_sensor.potassium = data->potassium;
+    g_exact_next = 1;
+    pthread_mutex_unlock(&sensor_mutex);
+    return 0;
+}
+
+int sensor_set_fixture_humidity(const double *values, int count) {
+    if (count < 0 || count > SENSOR_MAX_FIXTURE || (count > 0 && !values)) return -1;
+    for (int i = 0; i < count; i++) {
+        if (!value_ok(values[i], HUMIDITY_MIN_PCT, HUMIDITY_MAX_PCT)) return -1;
+    }
+    pthread_mutex_lock(&sensor_mutex);
+    for (int i = 0; i < count; i++) g_fixture[i] = values[i];
+    g_fixture_count = count;
+    g_fixture_pos = 0;
+    pthread_mutex_unlock(&sensor_mutex);
+    log_dev("SIMULATION", "FIXTURE_HUMIDITY", count > 0 ? "ON" : "OFF");
     return 0;
 }
 

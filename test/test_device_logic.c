@@ -66,7 +66,7 @@ static void start_device(const char *id, DeviceType type) {
     fake_clock_set(1000, WALL_0559);
     device_logic_init(&cfg);
     if (type == DEVICE_IRRIGATION || type == DEVICE_FERTILIZER) {
-        device_logic_set_param("SENSOR_SOURCE_ID", "DEV-S01");
+        device_logic_set_startup_param("SENSOR_SOURCE_ID", "DEV-S01");
     }
 }
 
@@ -300,7 +300,7 @@ static void test_sample_validation(void) {
     device_logic_init(&cfg);
     s = make_sample("a1b2.1", 2, 45, 0, 0, 0);
     CHECK(device_logic_apply_snapshot(&s) == DL_ERR_INVALID_STATE);
-    CHECK(device_logic_set_param("SENSOR_SOURCE_ID", "DEV|S01") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("SENSOR_SOURCE_ID", "DEV|S01") == DL_ERR_INVALID_ARG);
 
     start_device("DEV-F01", DEVICE_FERTILIZER);
     s = make_sample("a1b2.1", 2, 0, 15, 10, 1500);                   // K > 1000
@@ -666,10 +666,74 @@ static void test_sensor(void) {
     CHECK(device_logic_set_param("HMIN", "10") == DL_ERR_UNSUPPORTED);
 }
 
+// ---------------------------------------------------------------- File khoi dong
+
+static void write_file(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+static void test_startup_config(void) {
+    printf("khoi dong: gia tri Sensor, fixture, SENSOR_SOURCE_ID\n");
+    const char *path = "test_startup.conf";
+    DeviceConfig cfg;
+
+    // Sensor doc HUMIDITY/N/P/K va fixture 25 -> 75 tu file (file 031 muc 4.5, 21)
+    write_file(path,
+        "# demo\n"
+        "SAMPLE_INTERVAL_MIN = 1\n"
+        "HUMIDITY=25\n"
+        "N=15\nP=10\nK=20\n"
+        "FIXTURE_HUMIDITY=25,75\n"
+        "BAD_KEY=1\n");
+    memset(&cfg, 0, sizeof(cfg));
+    snprintf(cfg.device_id, sizeof(cfg.device_id), "DEV-S01");
+    cfg.type = DEVICE_SENSOR;
+    snprintf(cfg.config_path, sizeof(cfg.config_path), "%s", path);
+    fake_clock_set(1000, WALL_0559);
+    CHECK(device_logic_init(&cfg) == DL_OK);
+    CHECK(info_is("SAMPLE_INTERVAL_MIN", "1"));
+    device_logic_set_power(1);
+    CHECK(info_is("HUMIDITY", "25") && info_is("N", "15") && info_is("P", "10") && info_is("K", "20"));
+    tick(60);
+    CHECK(info_is("HUMIDITY", "75") && info_is("N", "15") && info_is("K", "20"));
+    tick(60);
+    CHECK(info_is("HUMIDITY", "75"));                        // giu gia tri cuoi
+
+    // Key khoi dong khong doi duoc qua SET_PARAM
+    CHECK(device_logic_set_param("HUMIDITY", "50") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_param("FIXTURE_HUMIDITY", "50") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_startup_param("HUMIDITY", "150") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("N", "abc") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("FIXTURE_HUMIDITY", "25,abc") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("FIXTURE_HUMIDITY", "25,,75") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("FIXTURE_HUMIDITY", "1,2,3,4,5,6,7,8,9,10,11") == DL_ERR_INVALID_ARG);
+
+    // Irrigation: SENSOR_SOURCE_ID tu file, SET_PARAM khong doi duoc
+    write_file(path, "SENSOR_SOURCE_ID=DEV-S01\nHUMIDITY_RANGE=30,70\nWATER_DURATION_SEC=90\nAUTO_ENABLED=ON\n");
+    memset(&cfg, 0, sizeof(cfg));
+    snprintf(cfg.device_id, sizeof(cfg.device_id), "DEV-I01");
+    cfg.type = DEVICE_IRRIGATION;
+    snprintf(cfg.config_path, sizeof(cfg.config_path), "%s", path);
+    CHECK(device_logic_init(&cfg) == DL_OK);
+    CHECK(info_is("AUTO_ENABLED", "ON") && info_is("WATER_DURATION_SEC", "90"));
+    CHECK(device_logic_set_param("SENSOR_SOURCE_ID", "DEV-S02") == DL_ERR_UNSUPPORTED);
+    device_logic_set_power(1);
+    SensorSnapshot s = make_sample("a1b2.1", 2, 25, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(info_is("PUMP_STATE", "ON"));
+
+    remove(path);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
+    test_startup_config();
     test_sensor();
     test_info_keys();
     test_irrigation_schedule();

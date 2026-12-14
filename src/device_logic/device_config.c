@@ -18,6 +18,7 @@ static char* trim(char *str) {
 }
 
 int load_device_config(const char *filepath, DeviceType type) {
+    (void)type; // Loai thiet bi da duoc device_logic_init ghi nhan
     if (!filepath) return -1;
 
     FILE *f = fopen(filepath, "r");
@@ -41,7 +42,9 @@ int load_device_config(const char *filepath, DeviceType type) {
             
             // Chỉ gọi set_param nếu parameter này thuộc về đúng thiết bị
             // (Hàm set_param bên trong đã có cơ chế từ chối nếu sai key)
-            device_logic_set_param(key, value);
+            if (device_logic_set_startup_param(key, value) != DL_OK) {
+                log_dev("CONFIG", "INVALID_PARAM", key);
+            }
         }
     }
     fclose(f);

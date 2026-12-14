@@ -39,7 +39,7 @@ int main() {
     printf("\n2. TEST IRRIGATION (Load config/irrigation.conf)\n");
     DeviceConfig config_i = {"DEV-I01", "My Irrigation", DEVICE_IRRIGATION, "config/irrigation.conf", ""};
     device_logic_init(&config_i);
-    device_logic_set_param("SENSOR_SOURCE_ID", "DEV-S01");
+    device_logic_set_startup_param("SENSOR_SOURCE_ID", "DEV-S01");
     device_logic_set_power(1);
     
     // Test đọc config: HMIN và HMAX phải tự động lấy từ file (30.0 và 70.0)
@@ -65,7 +65,7 @@ int main() {
     printf("\n3. TEST FERTILIZER (Load config/fertilizer.conf)\n");
     DeviceConfig config_f = {"DEV-F01", "My Fertilizer", DEVICE_FERTILIZER, "config/fertilizer.conf", ""};
     device_logic_init(&config_f);
-    device_logic_set_param("SENSOR_SOURCE_ID", "DEV-S01");
+    device_logic_set_startup_param("SENSOR_SOURCE_ID", "DEV-S01");
     device_logic_set_power(1);
     
     // Test đọc config: NMIN, PMIN, KMIN tự động lấy từ file

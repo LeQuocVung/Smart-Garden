@@ -20,12 +20,24 @@ typedef struct {
     int valid;                     // Da co mau chua
 } SensorData;
 
+// Key chi doc tu file khoi dong cua Sensor (file 031 muc 4.5), khong nhan qua SET_PARAM
+#define SENSOR_KEY_HUMIDITY         "HUMIDITY"
+#define SENSOR_KEY_N                "N"
+#define SENSOR_KEY_P                "P"
+#define SENSOR_KEY_K                "K"
+#define SENSOR_KEY_FIXTURE_HUMIDITY "FIXTURE_HUMIDITY"
+#define SENSOR_MAX_FIXTURE          10
+
 // Khoi tao: nguon tat, chua co mau. Mau dau lay ngay khi bat nguon.
 int sensor_init(int sample_interval_min);
 // Tat: dung lay mau, INFO tra '-'. Bat lai: lay mau moi ngay.
 int sensor_set_power(int enabled);
 int sensor_get_data(SensorData *out_data);
 int sensor_set_interval(int interval_min);
+// Dat gia tri cho mau tiep theo (che do mo phong/kiem thu). 0 neu hop le.
+int sensor_set_simulated_value(const SensorData *data);
+// Fixture do am cho demo, vd {25, 75}; count = 0 de tat. 0 neu hop le.
+int sensor_set_fixture_humidity(const double *values, int count);
 // Chuoi INFO "POWER=..;SENSOR_DATA_VALID=..;HUMIDITY=..;..;SAMPLE_AGE_SEC=.."
 int sensor_get_info(char *buffer, size_t capacity);
 int sensor_update(void); // Hàm này được gọi mỗi 1 giây

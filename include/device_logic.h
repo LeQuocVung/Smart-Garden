@@ -17,6 +17,9 @@ int device_logic_init(const DeviceConfig *config);
 int device_logic_get_info(char *buffer, size_t capacity);
 int device_logic_set_power(int enabled);
 int device_logic_set_param(const char *key, const char *value);
+/* Dung khi doc file khoi dong: nhan them key chi danh cho khoi dong
+ * (SENSOR_SOURCE_ID; Sensor: HUMIDITY, N, P, K, FIXTURE_HUMIDITY). */
+int device_logic_set_startup_param(const char *key, const char *value);
 int device_logic_manual(const char *action, const char *argument);
 int device_logic_apply_snapshot(const SensorSnapshot *sample);
 void device_logic_update(void);
