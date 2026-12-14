@@ -234,9 +234,27 @@ static void test_param_validation(void) {
     CHECK(device_logic_set_param("SAMPLE_INTERVAL_MIN", "1") == DL_OK);
 }
 
+static void test_humidity_range(void) {
+    printf("irrigation: HUMIDITY_RANGE doi ca cap\n");
+    start_device("DEV-I01", DEVICE_IRRIGATION);              // 30,70
+    CHECK(device_logic_set_param("HMIN", "80") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "80,90") == DL_OK);
+    CHECK(info_is("HMIN", "80.0") && info_is("HMAX", "90.0"));
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "50,40") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "50,50") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "10") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "10,20,30") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "-1,20") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "10,abc") == DL_ERR_INVALID_ARG);
+    CHECK(info_is("HMIN", "80.0") && info_is("HMAX", "90.0")); // giu nguyen khi sai
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "0,100") == DL_OK);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
+
+    test_humidity_range();
 
     test_return_codes();
     test_param_validation();

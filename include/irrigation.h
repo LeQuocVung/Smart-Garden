@@ -7,6 +7,11 @@
 
 #define MAX_SCHEDULES 10
 
+// Key do Nguoi 3 dinh nghia; Nguoi 1 nen bo sung vao protocol.h (file 00 muc 3.7)
+#ifndef PARAM_HUMIDITY_RANGE
+#define PARAM_HUMIDITY_RANGE "HUMIDITY_RANGE"
+#endif
+
 typedef struct {
     int hour;
     int minute;

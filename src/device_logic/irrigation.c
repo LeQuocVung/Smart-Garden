@@ -47,7 +47,28 @@ int irrigation_set_param(const char *key, const char *value) {
     pthread_mutex_lock(&irr_mutex);
     int ret = 0;
 
-    if (strcmp(key, PARAM_HMIN) == 0) {
+    if (strcmp(key, PARAM_HUMIDITY_RANGE) == 0) {
+        // "hmin,hmax": doi ca cap trong cung mot lan kiem tra (file 031 muc 9.3)
+        double hmin, hmax;
+        char lo[32], hi[32];
+        const char *comma = strchr(value, ',');
+        size_t lo_len = comma ? (size_t)(comma - value) : 0;
+        if (comma && lo_len < sizeof(lo) && strlen(comma + 1) < sizeof(hi) && !strchr(comma + 1, ',')) {
+            memcpy(lo, value, lo_len);
+            lo[lo_len] = '\0';
+            snprintf(hi, sizeof(hi), "%s", comma + 1);
+        } else {
+            lo[0] = hi[0] = '\0';
+        }
+        if (parse_double_range(lo, 0.0, 100.0, &hmin) == 0 &&
+            parse_double_range(hi, 0.0, 100.0, &hmax) == 0 && hmin < hmax) {
+            g_irr.config.hmin = hmin;
+            g_irr.config.hmax = hmax;
+        } else {
+            ret = -1;
+        }
+    }
+    else if (strcmp(key, PARAM_HMIN) == 0) {
         // 0 <= HMIN < HMAX <= 100
         double val;
         if (parse_double_range(value, 0.0, 100.0, &val) == 0 && val < g_irr.config.hmax) {
