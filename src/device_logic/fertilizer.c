@@ -3,6 +3,7 @@
 #include "param_parse.h"
 #include "logic_clock.h"
 #include "device_state.h"
+#include "automatic_controller.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -136,8 +137,8 @@ int fertilizer_apply_snapshot(const SensorSnapshot *sample) {
         int below = sample->nitrogen < g_fert.config.nmin ||
                     sample->phosphorus < g_fert.config.pmin ||
                     sample->potassium < g_fert.config.kmin;
-        if (below && device_state_get_power() && g_fert.config.auto_enabled && !g_fert.fertilizing &&
-            now >= g_fert.cooldown_until && !device_state_override_active()) {
+        if (below && automatic_controller_allowed(g_fert.config.auto_enabled) &&
+            !g_fert.fertilizing && now >= g_fert.cooldown_until) {
             start_cycle("AUTO", now);
         }
         rc = 0;

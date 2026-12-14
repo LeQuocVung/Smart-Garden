@@ -8,6 +8,7 @@
 #include "device_logic.h"
 #include "fake_clock.h"
 #include "device_state.h"
+#include "automatic_controller.h"
 
 static int g_checks = 0;
 static int g_failures = 0;
@@ -907,6 +908,33 @@ static void test_manual_controller(void) {
     CHECK(device_logic_manual("PUMP_ON", "-") == DL_ERR_UNSUPPORTED);
 }
 
+// ---------------------------------------------------------------- automatic_controller
+
+static void test_automatic_controller(void) {
+    printf("automatic_controller: thu tu uu tien\n");
+    start_device("DEV-L01", DEVICE_LIGHT);
+    CHECK(automatic_controller_allowed(1) == 0);           // tat nguon
+    device_logic_set_power(1);
+    CHECK(automatic_controller_allowed(1) == 1);
+    CHECK(automatic_controller_allowed(0) == 0);           // che do tu dong tat
+    device_logic_manual("LIGHT_OFF", "-");
+    CHECK(automatic_controller_allowed(1) == 0);           // dang override
+    tick(60);
+    CHECK(automatic_controller_allowed(1) == 1);
+
+    // Den theo lich 05:00-07:00 sau khi het override
+    device_logic_set_param("SCHEDULE", "05:00-07:00");
+    device_logic_set_param("SCHEDULE_ENABLED", "ON");
+    device_logic_manual("LIGHT_OFF", "-");
+    tick(1);
+    CHECK(info_is("LIGHT_STATE", "OFF"));                  // lenh tay duoc giu
+    tick(60);
+    CHECK(info_is("LIGHT_STATE", "ON"));                   // tro lai theo lich
+    device_logic_set_power(0);
+    tick(1);
+    CHECK(info_is("LIGHT_STATE", "OFF"));                  // tat nguon thang tat ca
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
@@ -914,6 +942,7 @@ int main(void) {
     system("rm -rf test_runtime data");
     test_device_state();
     test_manual_controller();
+    test_automatic_controller();
     test_persistence();
     test_sample_config_files();
     test_startup_config();

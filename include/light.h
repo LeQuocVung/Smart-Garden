@@ -26,7 +26,7 @@ int light_init(void);
 int light_get_info(char *buffer, size_t capacity);
 int light_set_param(const char *key, const char *value);
 int light_manual_light(int on);
-int light_update(void);
+int light_run_schedule(const struct tm *local_time); // Goi tu automatic_controller
 int light_set_power(int enabled);
 int light_export_params(char *buffer, size_t capacity);
 

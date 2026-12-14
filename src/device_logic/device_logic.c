@@ -9,6 +9,7 @@
 #include "device_state.h"
 #include "settings_store.h"
 #include "manual_controller.h"
+#include "automatic_controller.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -237,15 +238,7 @@ int device_logic_apply_snapshot(const SensorSnapshot *sample) {
 }
 
 void device_logic_update(void) {
-    if (g_config.type == DEVICE_SENSOR) {
-        sensor_update();
-    }
-    if (g_config.type == DEVICE_IRRIGATION) 
-        irrigation_update();
-    if (g_config.type == DEVICE_FERTILIZER) 
-        fertilizer_update();
-    if (g_config.type == DEVICE_LIGHT) 
-        light_update();
+    automatic_controller_tick(g_config.type);
 }
 
 void device_logic_cleanup(void) {

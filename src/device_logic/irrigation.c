@@ -3,6 +3,7 @@
 #include "param_parse.h"
 #include "logic_clock.h"
 #include "device_state.h"
+#include "automatic_controller.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -79,7 +80,7 @@ static void stop_pump(const char *source, const char *reason) {
 
 // Tu dong chi chay khi bat nguon, AUTO_ENABLED=ON va het override (file 031 muc 11.3)
 static int auto_allowed(void) {
-    return device_state_get_power() && g_irr.config.auto_enabled && !device_state_override_active();
+    return automatic_controller_allowed(g_irr.config.auto_enabled);
 }
 
 int irrigation_init(void) {
@@ -302,38 +303,41 @@ int irrigation_update(void) {
         stop_pump("AUTO", "SAMPLE_EXPIRED");
     }
 
-    // Tuoi theo lich: moi moc chi xu ly mot lan trong ngay theo gio he thong.
-    // Den moc: can nguon bat, AUTO_ENABLED=ON, het override, mau con han va
-    // do am <= HMAX (file 031 muc 5.5, 5.6). Bom dang chay thi khong mo them
-    // chu ky (file 00 muc 4.5).
-    if (g_irr.config.schedule_count > 0) {
-        time_t wall = logic_wall_now();
-        struct tm local;
-        if (localtime_r(&wall, &local) != NULL) {
-            int today = (local.tm_year + 1900) * 1000 + local.tm_yday + 1;
-            for (int i = 0; i < g_irr.config.schedule_count; i++) {
-                const IrrigationTime *slot = &g_irr.config.schedules[i];
-                if (slot->hour != local.tm_hour || slot->minute != local.tm_min) continue;
-                if (g_irr.schedule_last_day[i] == today) continue;
-                g_irr.schedule_last_day[i] = today;
-
-                if (!auto_allowed()) continue;
-                if (!g_irr.sensor_data_valid || !snapshot_is_fresh(&g_irr.sample, now)) {
-                    log_dev("SCHEDULE", "SKIP", "NO_FRESH_SAMPLE");
-                } else if (g_irr.current_humidity > g_irr.config.hmax) {
-                    log_dev("SCHEDULE", "SKIP", "HUMIDITY_ABOVE_HMAX");
-                } else if (g_irr.pump_on) {
-                    log_dev("SCHEDULE", "SKIP", "PUMP_ALREADY_ON");
-                } else {
-                    start_watering(PUMP_SRC_SCHEDULE, now, "SCHEDULED");
-                }
-            }
-        }
-    }
-
     pthread_mutex_unlock(&irr_mutex);
     return 0;
 }
+
+// Tuoi theo lich, goi moi giay tu automatic_controller voi gio dia phuong.
+// Moi moc chi xu ly mot lan trong ngay. Den moc: can nguon bat,
+// AUTO_ENABLED=ON, het override, mau con han va do am <= HMAX
+// (file 031 muc 5.5, 5.6). Bom dang chay thi khong mo them chu ky (file 00 muc 4.5).
+int irrigation_run_schedule(const struct tm *local) {
+    if (!local) return -1;
+    time_t now = logic_mono_now();
+    int today = (local->tm_year + 1900) * 1000 + local->tm_yday + 1;
+
+    pthread_mutex_lock(&irr_mutex);
+    for (int i = 0; i < g_irr.config.schedule_count; i++) {
+        const IrrigationTime *slot = &g_irr.config.schedules[i];
+        if (slot->hour != local->tm_hour || slot->minute != local->tm_min) continue;
+        if (g_irr.schedule_last_day[i] == today) continue;
+        g_irr.schedule_last_day[i] = today;
+
+        if (!auto_allowed()) continue;
+        if (!g_irr.sensor_data_valid || !snapshot_is_fresh(&g_irr.sample, now)) {
+            log_dev("SCHEDULE", "SKIP", "NO_FRESH_SAMPLE");
+        } else if (g_irr.current_humidity > g_irr.config.hmax) {
+            log_dev("SCHEDULE", "SKIP", "HUMIDITY_ABOVE_HMAX");
+        } else if (g_irr.pump_on) {
+            log_dev("SCHEDULE", "SKIP", "PUMP_ALREADY_ON");
+        } else {
+            start_watering(PUMP_SRC_SCHEDULE, now, "SCHEDULED");
+        }
+    }
+    pthread_mutex_unlock(&irr_mutex);
+    return 0;
+}
+
 // Tham so can luu de giu sau khi chay lai (file 031 muc 13), dang "KEY=VALUE\n"
 int irrigation_export_params(char *buffer, size_t capacity) {
     if (!buffer || capacity == 0) return -1;

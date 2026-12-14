@@ -1,8 +1,8 @@
 #include "light.h"
 #include "logger.h"
 #include "param_parse.h"
-#include "logic_clock.h"
 #include "device_state.h"
+#include "automatic_controller.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,23 +114,15 @@ int light_get_info(char *buffer, size_t capacity) {
     return 0;
 }
 
-// Hàm xử lý tự động theo lịch (gọi mỗi 1 giây)
-int light_update(void) {
-    time_t wall = logic_wall_now();
-    struct tm local_time;
-    localtime_r(&wall, &local_time);
-    int current_mins = local_time.tm_hour * 60 + local_time.tm_min;
+// Bat/tat den theo lich, goi moi giay tu automatic_controller voi gio dia phuong.
+// Chi chay khi nguon bat, SCHEDULE_ENABLED=ON va het override (file 031 muc 7.4, 11.3).
+int light_run_schedule(const struct tm *local_time) {
+    if (!local_time) return -1;
+    int current_mins = local_time->tm_hour * 60 + local_time->tm_min;
 
     pthread_mutex_lock(&light_mutex);
 
-    // Nếu đang trong thời gian Override (vừa bấm tay) hoặc đang tắt nguồn -> Không can thiệp
-    if (device_state_override_active() || !device_state_get_power()) {
-        pthread_mutex_unlock(&light_mutex);
-        return 0;
-    }
-
-    // Xử lý logic theo lịch
-    if (g_light.config.schedule_enabled) {
+    if (automatic_controller_allowed(g_light.config.schedule_enabled)) {
         int start_mins = g_light.config.start_hour * 60 + g_light.config.start_minute;
         int end_mins = g_light.config.end_hour * 60 + g_light.config.end_minute;
 
