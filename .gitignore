@@ -1,0 +1,10 @@
+# File build
+*.o
+/test_app
+/test_logic
+/device_simulator
+/garden_client
+
+# Du lieu sinh ra khi chay
+/logs/*.log
+/data/
