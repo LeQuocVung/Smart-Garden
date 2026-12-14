@@ -160,9 +160,39 @@ static void test_light_schedule(void) {
     CHECK(info_is("LIGHT_STATE", "OFF"));
 }
 
+// ---------------------------------------------------------------- Ma ket qua
+
+static void test_return_codes(void) {
+    printf("ma ket qua theo file 011 muc 7.4\n");
+    SensorSnapshot s = make_sample("a1b2.1", 2, 45, 30, 20, 25);
+    char buf[16];
+
+    start_device("DEV-L01", DEVICE_LIGHT);
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_param("HMIN", "30") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_param(NULL, "30") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_power(2) == DL_ERR_INVALID_ARG);
+    device_logic_set_power(1);
+    CHECK(device_logic_manual("LIGHT_ON", "-") == DL_OK);
+    CHECK(device_logic_manual("LIGHT_ON", "abc") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_manual("PUMP_ON", "-") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_get_info(buf, 0) == DL_ERR_INVALID_ARG);
+
+    start_device("DEV-S01", DEVICE_SENSOR);
+    CHECK(device_logic_apply_snapshot(&s) == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_manual("PUMP_ON", "-") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_param("HMIN", "30") == DL_ERR_UNSUPPORTED);
+
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(device_logic_apply_snapshot(NULL) == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("NO_SUCH_KEY", "1") == DL_ERR_UNSUPPORTED);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
+
+    test_return_codes();
 
     test_irrigation_manual_and_timer();
     test_irrigation_duplicate_sample();

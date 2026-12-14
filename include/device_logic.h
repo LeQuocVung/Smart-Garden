@@ -5,6 +5,14 @@
 #include "device_config.h"
 #include "sensor_snapshot.h"
 
+/* Ma ket qua cua moi ham device_logic_* (file 011 muc 7.4).
+ * Dispatcher cua Nguoi 1 doi sang response protocol tuong ung. */
+#define DL_OK                 0  /* OK                                  */
+#define DL_ERR_INVALID_ARG   -1  /* ERROR|id|INVALID_ARGUMENT|...       */
+#define DL_ERR_UNSUPPORTED   -2  /* ERROR|id|UNSUPPORTED_COMMAND|...    */
+#define DL_ERR_INTERNAL      -3  /* ERROR|id|INTERNAL_ERROR|...         */
+#define DL_ERR_INVALID_STATE -4  /* ERROR|id|INVALID_STATE|...          */
+
 int device_logic_init(const DeviceConfig *config);
 int device_logic_get_info(char *buffer, size_t capacity);
 int device_logic_set_power(int enabled);

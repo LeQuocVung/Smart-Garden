@@ -72,11 +72,15 @@ int device_logic_get_info(char *buffer, size_t capacity) {
     else if (g_config.type == DEVICE_LIGHT) {
         light_get_info(buffer, capacity);
     }
+    else {
+        return DL_ERR_INTERNAL; // Chua khoi tao hoac loai thiet bi khong hop le
+    }
 
-    return 0;
+    return DL_OK;
 }
 
 int device_logic_set_power(int enabled) {
+    if (enabled != 0 && enabled != 1) return DL_ERR_INVALID_ARG;
     log_dev("COMMAND", "SET_POWER", enabled ? "ON" : "OFF");
     device_state_set_power(enabled); // Lưu vào trạng thái chung
     
@@ -87,6 +91,7 @@ int device_logic_set_power(int enabled) {
 }
 
 int device_logic_set_param(const char *key, const char *value) {
+    if (!key || !value) return DL_ERR_INVALID_ARG;
     if (g_config.type == DEVICE_SENSOR) {
         if (strcmp(key, PARAM_SAMPLE_INTERVAL_MIN) == 0) {
             int interval = atoi(value);
@@ -100,26 +105,29 @@ int device_logic_set_param(const char *key, const char *value) {
     if (g_config.type == DEVICE_LIGHT) 
         return light_set_param(key, value);
     
-    return -2; 
+    return DL_ERR_UNSUPPORTED;
 }
 
 int device_logic_manual(const char *action, const char *argument) {
-    (void)argument;
-    if (g_config.type == DEVICE_IRRIGATION) 
+    if (!action) return DL_ERR_INVALID_ARG;
+    // Cac action hien co (PUMP_ON, PUMP_OFF, FERTILIZE, LIGHT_ON, LIGHT_OFF) khong co tham so: chi nhan "-"
+    if (argument && strcmp(argument, VAL_NONE) != 0 && argument[0] != '\0') return DL_ERR_INVALID_ARG;
+    if (g_config.type == DEVICE_IRRIGATION)
         return irrigation_manual(action);
     if (g_config.type == DEVICE_FERTILIZER) 
         return fertilizer_manual(action);
     if (g_config.type == DEVICE_LIGHT) 
         return light_manual(action);
-    return -2;
+    return DL_ERR_UNSUPPORTED; // Sensor khong ho tro MANUAL
 }
 
 int device_logic_apply_snapshot(const SensorSnapshot *sample) {
-    if (g_config.type == DEVICE_IRRIGATION) 
+    if (!sample) return DL_ERR_INVALID_ARG;
+    if (g_config.type == DEVICE_IRRIGATION)
         return irrigation_apply_snapshot(sample);
-    if (g_config.type == DEVICE_FERTILIZER) 
+    if (g_config.type == DEVICE_FERTILIZER)
         return fertilizer_apply_snapshot(sample);
-    return -1; // Light và Sensor không nhận snapshot
+    return DL_ERR_UNSUPPORTED; // Light va Sensor khong nhan SENSOR_SAMPLE
 }
 
 void device_logic_update(void) {
