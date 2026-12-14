@@ -41,5 +41,6 @@ int sensor_set_fixture_humidity(const double *values, int count);
 // Chuoi INFO "POWER=..;SENSOR_DATA_VALID=..;HUMIDITY=..;..;SAMPLE_AGE_SEC=.."
 int sensor_get_info(char *buffer, size_t capacity);
 int sensor_update(void); // Hàm này được gọi mỗi 1 giây
+int sensor_export_params(char *buffer, size_t capacity);
 
 #endif // SENSOR_H

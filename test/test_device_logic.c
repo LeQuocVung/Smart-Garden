@@ -57,17 +57,28 @@ static void tick(int seconds) {
     }
 }
 
-static void start_device(const char *id, DeviceType type) {
+// Khoi dong lai thiet bi, giu file settings.conf (test_runtime/<id>.conf)
+static void restart_device(const char *id, DeviceType type, const char *startup_path) {
     DeviceConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
     snprintf(cfg.device_id, sizeof(cfg.device_id), "%s", id);
     snprintf(cfg.device_name, sizeof(cfg.device_name), "Test %s", id);
     cfg.type = type;
+    if (startup_path) snprintf(cfg.config_path, sizeof(cfg.config_path), "%s", startup_path);
+    snprintf(cfg.runtime_path, sizeof(cfg.runtime_path), "test_runtime/%s.conf", id);
     fake_clock_set(1000, WALL_0559);
     device_logic_init(&cfg);
     if (type == DEVICE_IRRIGATION || type == DEVICE_FERTILIZER) {
         device_logic_set_startup_param("SENSOR_SOURCE_ID", "DEV-S01");
     }
+}
+
+// Thiet bi moi: xoa settings.conf cu roi khoi dong
+static void start_device(const char *id, DeviceType type) {
+    char path[96];
+    snprintf(path, sizeof(path), "test_runtime/%s.conf", id);
+    remove(path);
+    restart_device(id, type, NULL);
 }
 
 static SensorSnapshot make_sample(const char *sample_id, unsigned age,
@@ -729,10 +740,76 @@ static void test_startup_config(void) {
     remove(path);
 }
 
+// ---------------------------------------------------------------- Luu tham so
+
+static void test_persistence(void) {
+    printf("luu tham so: settings.conf, thu tu doc, ghi loi\n");
+
+    // Irrigation: doi tham so roi chay lai van giu
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "40,80") == DL_OK);
+    CHECK(device_logic_set_param("SCHEDULE", "07:15,18:00") == DL_OK);
+    CHECK(device_logic_set_param("WATER_DURATION_SEC", "50") == DL_OK);
+    CHECK(device_logic_set_param("AUTO_ENABLED", "ON") == DL_OK);
+    CHECK(device_logic_set_param("HMIN", "abc") == DL_ERR_INVALID_ARG);
+    restart_device("DEV-I01", DEVICE_IRRIGATION, NULL);
+    CHECK(info_is("HMIN", "40") && info_is("HMAX", "80"));
+    CHECK(info_is("SCHEDULE", "07:15,18:00") && info_is("WATER_DURATION_SEC", "50"));
+    CHECK(info_is("AUTO_ENABLED", "ON") && info_is("POWER", "OFF"));
+
+    // Thu tu: mac dinh -> file khoi dong -> settings.conf
+    write_file("test_startup.conf", "DEVICE_ID=DEV-I01\nTCP_PORT=9001\nPASSWORD=x\n"
+                                    "WATER_DURATION_SEC=20\nHUMIDITY_RANGE=10,20\n");
+    restart_device("DEV-I01", DEVICE_IRRIGATION, "test_startup.conf");
+    CHECK(info_is("WATER_DURATION_SEC", "50") && info_is("HMIN", "40"));
+    start_device("DEV-I01", DEVICE_IRRIGATION);              // xoa settings.conf
+    restart_device("DEV-I01", DEVICE_IRRIGATION, "test_startup.conf");
+    CHECK(info_is("WATER_DURATION_SEC", "20") && info_is("HMIN", "10"));
+    remove("test_startup.conf");
+
+    // Fertilizer, Light, Sensor
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    CHECK(device_logic_set_param("NMIN", "12.5") == DL_OK);
+    CHECK(device_logic_set_param("CONCENTRATION_G_PER_L", "3") == DL_OK);
+    CHECK(device_logic_set_param("VOLUME_L", "4") == DL_OK);
+    restart_device("DEV-F01", DEVICE_FERTILIZER, NULL);
+    CHECK(info_is("NMIN", "12.5") && info_is("FERTILIZER_MASS_G", "12"));
+
+    start_device("DEV-L01", DEVICE_LIGHT);
+    CHECK(device_logic_set_param("POWER_WATT", "75.5") == DL_OK);
+    CHECK(device_logic_set_param("SCHEDULE", "19:00-23:30") == DL_OK);
+    CHECK(device_logic_set_param("SCHEDULE_ENABLED", "ON") == DL_OK);
+    restart_device("DEV-L01", DEVICE_LIGHT, NULL);
+    CHECK(info_is("POWER_WATT", "75.5") && info_is("SCHEDULE", "19:00-23:30"));
+    CHECK(info_is("SCHEDULE_ENABLED", "ON"));
+
+    start_device("DEV-S01", DEVICE_SENSOR);
+    CHECK(device_logic_set_param("SAMPLE_INTERVAL_MIN", "2") == DL_OK);
+    restart_device("DEV-S01", DEVICE_SENSOR, NULL);
+    CHECK(info_is("SAMPLE_INTERVAL_MIN", "2"));
+
+    // Ghi file that bai: giu gia tri hien hanh, tra INTERNAL_ERROR
+    write_file("test_runtime/blocker", "x");
+    DeviceConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    snprintf(cfg.device_id, sizeof(cfg.device_id), "DEV-I01");
+    cfg.type = DEVICE_IRRIGATION;
+    snprintf(cfg.runtime_path, sizeof(cfg.runtime_path), "test_runtime/blocker/settings.conf");
+    CHECK(device_logic_init(&cfg) == DL_OK);
+    CHECK(device_logic_set_param("HUMIDITY_RANGE", "40,80") == DL_ERR_INTERNAL);
+    CHECK(info_is("HMIN", "30") && info_is("HMAX", "70"));
+    CHECK(device_logic_set_param("SCHEDULE", "08:00") == DL_ERR_INTERNAL);
+    CHECK(info_is("SCHEDULE", "06:00,17:30"));
+    CHECK(device_logic_set_param("HMIN", "abc") == DL_ERR_INVALID_ARG); // sai van la -1
+    remove("test_runtime/blocker");
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
+    system("rm -rf test_runtime data");
+    test_persistence();
     test_startup_config();
     test_sensor();
     test_info_keys();
@@ -751,6 +828,8 @@ int main(void) {
     test_irrigation_duplicate_sample();
     test_fertilizer_manual_cycle();
     test_light_schedule();
+
+    system("rm -rf test_runtime data");
 
     printf("\n%d/%d kiem tra dat\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

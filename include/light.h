@@ -30,5 +30,6 @@ int light_set_param(const char *key, const char *value);
 int light_manual(const char *action);
 int light_update(void);
 int light_set_power(int enabled);
+int light_export_params(char *buffer, size_t capacity);
 
 #endif // LIGHT_H

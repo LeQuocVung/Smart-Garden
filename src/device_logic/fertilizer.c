@@ -212,3 +212,15 @@ int fertilizer_update(void) {
     pthread_mutex_unlock(&fert_mutex);
     return 0;
 }
+// Tham so can luu de giu sau khi chay lai (file 031 muc 13), dang "KEY=VALUE\n"
+int fertilizer_export_params(char *buffer, size_t capacity) {
+    if (!buffer || capacity == 0) return -1;
+    pthread_mutex_lock(&fert_mutex);
+    int n = snprintf(buffer, capacity,
+        "NMIN=%.15g\nPMIN=%.15g\nKMIN=%.15g\nCONCENTRATION_G_PER_L=%.15g\nVOLUME_L=%.15g\nAUTO_ENABLED=%s\n",
+        g_fert.config.nmin, g_fert.config.pmin, g_fert.config.kmin,
+        g_fert.config.concentration_g_per_l, g_fert.config.volume_l,
+        g_fert.config.auto_enabled ? "ON" : "OFF");
+    pthread_mutex_unlock(&fert_mutex);
+    return (n < 0 || (size_t)n >= capacity) ? -1 : 0;
+}

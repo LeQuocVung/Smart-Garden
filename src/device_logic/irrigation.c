@@ -345,3 +345,16 @@ int irrigation_update(void) {
     pthread_mutex_unlock(&irr_mutex);
     return 0;
 }
+// Tham so can luu de giu sau khi chay lai (file 031 muc 13), dang "KEY=VALUE\n"
+int irrigation_export_params(char *buffer, size_t capacity) {
+    if (!buffer || capacity == 0) return -1;
+    pthread_mutex_lock(&irr_mutex);
+    char schedule[MAX_SCHEDULES * 6 + 1];
+    format_schedule_list(schedule, sizeof(schedule));
+    int n = snprintf(buffer, capacity,
+        "HUMIDITY_RANGE=%.15g,%.15g\nSCHEDULE=%s\nWATER_DURATION_SEC=%d\nAUTO_ENABLED=%s\n",
+        g_irr.config.hmin, g_irr.config.hmax, schedule,
+        g_irr.config.water_duration_sec, g_irr.config.auto_enabled ? "ON" : "OFF");
+    pthread_mutex_unlock(&irr_mutex);
+    return (n < 0 || (size_t)n >= capacity) ? -1 : 0;
+}

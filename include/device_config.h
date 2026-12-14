@@ -14,4 +14,7 @@ typedef struct {
 // Hàm đọc file cấu hình (trả về 0 nếu thành công)
 int load_device_config(const char *filepath, DeviceType type);
 
+// Doc data/devices/<id>/settings.conf (tham so da doi qua SET_PARAM); -1 neu chua co file
+int load_runtime_settings(const char *filepath);
+
 #endif // DEVICE_CONFIG_H

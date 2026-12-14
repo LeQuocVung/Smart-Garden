@@ -176,3 +176,16 @@ int light_update(void) {
     pthread_mutex_unlock(&light_mutex);
     return 0;
 }
+// Tham so can luu de giu sau khi chay lai (file 031 muc 13), dang "KEY=VALUE\n"
+int light_export_params(char *buffer, size_t capacity) {
+    if (!buffer || capacity == 0) return -1;
+    pthread_mutex_lock(&light_mutex);
+    int n = snprintf(buffer, capacity,
+        "POWER_WATT=%.15g\nSCHEDULE=%02d:%02d-%02d:%02d\nSCHEDULE_ENABLED=%s\n",
+        g_light.config.power_watt,
+        g_light.config.start_hour, g_light.config.start_minute,
+        g_light.config.end_hour, g_light.config.end_minute,
+        g_light.config.schedule_enabled ? "ON" : "OFF");
+    pthread_mutex_unlock(&light_mutex);
+    return (n < 0 || (size_t)n >= capacity) ? -1 : 0;
+}

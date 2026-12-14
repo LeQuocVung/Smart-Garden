@@ -216,3 +216,12 @@ int sensor_update(void) {
     pthread_mutex_unlock(&sensor_mutex);
     return 0;
 }
+
+// Tham so can luu de giu sau khi chay lai (file 031 muc 13), dang "KEY=VALUE\n"
+int sensor_export_params(char *buffer, size_t capacity) {
+    if (!buffer || capacity == 0) return -1;
+    pthread_mutex_lock(&sensor_mutex);
+    int n = snprintf(buffer, capacity, "SAMPLE_INTERVAL_MIN=%d\n", g_sensor.sample_interval_min);
+    pthread_mutex_unlock(&sensor_mutex);
+    return (n < 0 || (size_t)n >= capacity) ? -1 : 0;
+}

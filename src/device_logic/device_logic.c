@@ -6,12 +6,17 @@
 #include "fertilizer.h"
 #include "light.h"
 #include "device_config.h"
-#include "device_state.h" // Thêm include này
+#include "device_state.h"
+#include "settings_store.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
 static DeviceConfig g_config;
+static char g_runtime_path[sizeof(((DeviceConfig *)0)->runtime_path)];
+static int g_loading = 0; // Dang doc file luc khoi dong: khong ghi lai
+
+#define PARAMS_BUF_SIZE 1024
 
 int device_logic_init(const DeviceConfig *config) {
     if (!config) return -1;
@@ -40,10 +45,21 @@ int device_logic_init(const DeviceConfig *config) {
             return -1;
     }
 
-    // 2. Nạp cấu hình từ file (nếu có truyền đường dẫn)
-    if (strlen(g_config.config_path) > 0) {
+    // 2. Thu tu: mac dinh -> file khoi dong -> settings.conf (file 00 muc 4.6)
+    if (g_config.runtime_path[0] != '\0') {
+        snprintf(g_runtime_path, sizeof(g_runtime_path), "%s", g_config.runtime_path);
+    } else if (settings_default_path(g_config.device_id, g_runtime_path, sizeof(g_runtime_path)) != 0) {
+        g_runtime_path[0] = '\0';
+    }
+
+    g_loading = 1;
+    if (g_config.config_path[0] != '\0') {
         load_device_config(g_config.config_path, g_config.type);
     }
+    if (g_runtime_path[0] != '\0') {
+        load_runtime_settings(g_runtime_path); // Chua co file thi bo qua
+    }
+    g_loading = 0;
 
     return 0;
 }
@@ -138,25 +154,69 @@ int device_logic_set_startup_param(const char *key, const char *value) {
     return device_logic_set_param(key, value);
 }
 
-int device_logic_set_param(const char *key, const char *value) {
-    if (!key || !value) return DL_ERR_INVALID_ARG;
-    // Key chi danh cho file khoi dong, khong doi qua SET_PARAM tu mang
-    if (strcmp(key, PARAM_SENSOR_SOURCE_ID) == 0) return DL_ERR_UNSUPPORTED;
+// Dat tham so runtime vao module, khong luu file
+static int dispatch_set_param(const char *key, const char *value) {
     if (g_config.type == DEVICE_SENSOR) {
         if (strcmp(key, PARAM_SAMPLE_INTERVAL_MIN) == 0) {
             int interval;
             if (parse_int_range(value, MIN_SAMPLE_INTERVAL_MIN, MAX_SAMPLE_INTERVAL_MIN, &interval) != 0) return DL_ERR_INVALID_ARG;
             return (sensor_set_interval(interval) == 0) ? DL_OK : DL_ERR_INVALID_ARG;
         }
+        return DL_ERR_UNSUPPORTED;
     }
-    if (g_config.type == DEVICE_IRRIGATION) 
+    if (g_config.type == DEVICE_IRRIGATION)
         return irrigation_set_param(key, value);
-    if (g_config.type == DEVICE_FERTILIZER) 
+    if (g_config.type == DEVICE_FERTILIZER)
         return fertilizer_set_param(key, value);
-    if (g_config.type == DEVICE_LIGHT) 
+    if (g_config.type == DEVICE_LIGHT)
         return light_set_param(key, value);
-    
     return DL_ERR_UNSUPPORTED;
+}
+
+static int export_params(char *buffer, size_t capacity) {
+    switch (g_config.type) {
+        case DEVICE_SENSOR:     return sensor_export_params(buffer, capacity);
+        case DEVICE_IRRIGATION: return irrigation_export_params(buffer, capacity);
+        case DEVICE_FERTILIZER: return fertilizer_export_params(buffer, capacity);
+        case DEVICE_LIGHT:      return light_export_params(buffer, capacity);
+        default:                return -1;
+    }
+}
+
+// Dat lai cac dong "KEY=VALUE" da export (hoan tac khi luu file that bai)
+static void restore_params(char *lines) {
+    char *save = NULL;
+    for (char *line = strtok_r(lines, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        dispatch_set_param(line, eq + 1);
+    }
+}
+
+int device_logic_set_param(const char *key, const char *value) {
+    if (!key || !value) return DL_ERR_INVALID_ARG;
+    // Key chi danh cho file khoi dong, khong doi qua SET_PARAM tu mang
+    if (strcmp(key, PARAM_SENSOR_SOURCE_ID) == 0) return DL_ERR_UNSUPPORTED;
+
+    // Dang doc file khi khoi dong: chi ap dung, khong ghi lai
+    if (g_loading) return dispatch_set_param(key, value);
+
+    char before[PARAMS_BUF_SIZE];
+    int have_before = export_params(before, sizeof(before)) == 0;
+
+    int rc = dispatch_set_param(key, value);
+    if (rc != DL_OK) return rc;
+
+    // Luu ngay de giu sau khi chay lai (file 00 muc 4.6). Ghi that bai thi
+    // giu gia tri hien hanh truoc lenh va bao loi noi bo.
+    char after[PARAMS_BUF_SIZE];
+    if (export_params(after, sizeof(after)) != 0 || settings_save(g_runtime_path, after) != 0) {
+        if (have_before) restore_params(before);
+        log_dev("CONFIG", "SAVE_FAILED", g_runtime_path);
+        return DL_ERR_INTERNAL;
+    }
+    return DL_OK;
 }
 
 int device_logic_manual(const char *action, const char *argument) {
