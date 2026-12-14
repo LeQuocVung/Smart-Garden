@@ -1,22 +1,14 @@
 #ifndef DISCOVERY_H
 #define DISCOVERY_H
 
+#include "device_config.h"
 #include "protocol.h"
+#include "logger.h"
 #include "parser.h"
-#include <stddef.h>
-#include <stdint.h>
-
+#define DISCOVERY_BUF_SIZE 512
 typedef struct DiscoveryServer DiscoveryServer;
 
-typedef struct {
-    uint16_t udp_port;                    
-    uint16_t tcp_port;                      
-    DeviceType device_type;                
-    char device_id[MAX_DEVICE_ID_LEN];     
-    char device_name[MAX_DEVICE_NAME_LEN];  
-} DiscoveryConfig;
-
-DiscoveryServer *discovery_start(const DiscoveryConfig *cfg);
+DiscoveryServer *discovery_start(DeviceConfig *cfg);
 
 void discovery_stop(DiscoveryServer *srv);
 
