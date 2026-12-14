@@ -1,6 +1,7 @@
 #include "sensor.h"
 #include "logger.h"
 #include "logic_clock.h"
+#include "device_state.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,11 +116,10 @@ int sensor_set_power(int enabled) {
     if (enabled != 0 && enabled != 1) return -1;
     time_t now = logic_mono_now();
     pthread_mutex_lock(&sensor_mutex);
-    if (enabled && !g_sensor.power_on) {
-        g_sensor.power_on = 1;
+    // Trang thai nguon nam o device_state; ham nay chi xu ly lay mau khi doi nguon
+    if (enabled) {
         take_sample(now); // Bat lai: lay mau moi ngay
-    } else if (!enabled && g_sensor.power_on) {
-        g_sensor.power_on = 0;
+    } else {
         log_dev("COMMAND", "SAMPLING", "STOPPED_POWER_OFF");
     }
     pthread_mutex_unlock(&sensor_mutex);
@@ -184,7 +184,7 @@ int sensor_get_info(char *buffer, size_t capacity) {
     if (!buffer || capacity == 0) return -1;
     time_t now = logic_mono_now();
     pthread_mutex_lock(&sensor_mutex);
-    if (g_sensor.power_on && g_sensor.valid) {
+    if (device_state_get_power() && g_sensor.valid) {
         long age = (long)(now - g_sensor.sample_mono);
         if (age < 0) age = 0;
         snprintf(buffer, capacity,
@@ -199,7 +199,7 @@ int sensor_get_info(char *buffer, size_t capacity) {
         snprintf(buffer, capacity,
             "POWER=%s;SENSOR_DATA_VALID=NO;HUMIDITY=-;N=-;P=-;K=-;"
             "SAMPLE_INTERVAL_MIN=%d;LAST_UPDATE=-;SAMPLE_ID=-;SAMPLE_AGE_SEC=-",
-            g_sensor.power_on ? "ON" : "OFF", g_sensor.sample_interval_min);
+            device_state_get_power() ? "ON" : "OFF", g_sensor.sample_interval_min);
     }
     pthread_mutex_unlock(&sensor_mutex);
     return 0;
@@ -209,7 +209,7 @@ int sensor_update(void) {
     time_t now = logic_mono_now();
     pthread_mutex_lock(&sensor_mutex);
     // Chi lay mau khi bat nguon va den chu ky (do bang dong ho monotonic)
-    if (g_sensor.power_on && g_sensor.valid &&
+    if (device_state_get_power() && g_sensor.valid &&
         now - g_sensor.sample_mono >= (time_t)g_sensor.sample_interval_min * 60) {
         take_sample(now);
     }

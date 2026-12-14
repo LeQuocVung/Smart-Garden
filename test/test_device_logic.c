@@ -7,6 +7,7 @@
 #include <math.h>
 #include "device_logic.h"
 #include "fake_clock.h"
+#include "device_state.h"
 
 static int g_checks = 0;
 static int g_failures = 0;
@@ -841,11 +842,47 @@ static void test_sample_config_files(void) {
     CHECK(info_is("HUMIDITY", "75"));
 }
 
+// ---------------------------------------------------------------- device_state
+
+static void test_device_state(void) {
+    printf("device_state: nguon va override dung chung\n");
+    DeviceState st;
+
+    start_device("DEV-L01", DEVICE_LIGHT);
+    CHECK(device_state_get(&st) == 0 && st.type == DEVICE_LIGHT && strcmp(st.device_id, "DEV-L01") == 0);
+    CHECK(st.power_on == 0 && device_state_override_active() == 0);
+    device_logic_set_power(1);
+    CHECK(device_state_get_power() == 1 && info_is("POWER", "ON"));
+    CHECK(device_logic_manual("LIGHT_ON", "-") == DL_OK);
+    CHECK(device_state_override_active() == 1);
+    tick(59);
+    CHECK(device_state_override_active() == 1);
+    tick(1);
+    CHECK(device_state_override_active() == 0);
+    CHECK(device_logic_manual("LIGHT_OFF", "-") == DL_OK); // moi lenh tinh lai 60s
+    CHECK(device_state_override_active() == 1);
+
+    // Khoi tao lai xoa override va nguon
+    start_device("DEV-L01", DEVICE_LIGHT);
+    CHECK(device_state_get_power() == 0 && device_state_override_active() == 0);
+
+    // SET_POWER ON khi dang bat khong lay mau moi
+    start_device("DEV-S01", DEVICE_SENSOR);
+    device_logic_set_power(1);
+    char id[64];
+    snprintf(id, sizeof(id), "%s", info_get("SAMPLE_ID") ? info_get("SAMPLE_ID") : "");
+    tick(5);
+    CHECK(device_logic_set_power(1) == DL_OK);
+    CHECK(info_is("SAMPLE_ID", id) && info_is("SAMPLE_AGE_SEC", "5"));
+    CHECK(device_logic_set_power(2) == DL_ERR_INVALID_ARG && device_state_get_power() == 1);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
     system("rm -rf test_runtime data");
+    test_device_state();
     test_persistence();
     test_sample_config_files();
     test_startup_config();

@@ -19,7 +19,6 @@ typedef struct {
 } FertilizerConfig;
 
 typedef struct {
-    int power_on;
     int fertilizing;
     
     double current_n;
@@ -29,7 +28,6 @@ typedef struct {
     
     time_t fertilize_start_time;  // Thời điểm bắt đầu bón
     time_t cooldown_until;        // Thời điểm hết cooldown
-    time_t manual_override_until; // Thời gian đè lệnh tay
     
     SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
     

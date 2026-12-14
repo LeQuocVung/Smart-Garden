@@ -24,8 +24,8 @@ int device_logic_init(const DeviceConfig *config) {
     logger_set_device_id(g_config.device_id);
     log_dev("SYSTEM", "INIT", "SUCCESS");
 
-    // Khởi tạo trạng thái chung
-    device_state_init(); // Thêm dòng này
+    // Trang thai chung: nguon tat, chua co override
+    device_state_init(g_config.device_id, g_config.device_name, g_config.type);
 
     // 1. Khởi tạo mặc định cho từng thiết bị
     switch (g_config.type) {
@@ -91,8 +91,11 @@ int device_logic_get_info(char *buffer, size_t capacity) {
 int device_logic_set_power(int enabled) {
     if (enabled != 0 && enabled != 1) return DL_ERR_INVALID_ARG;
     log_dev("COMMAND", "SET_POWER", enabled ? "ON" : "OFF");
-    device_state_set_power(enabled); // Lưu vào trạng thái chung
-    
+    // device_state giu trang thai nguon; module chi xu ly khi nguon thuc su doi
+    // (tat: dung co cau; Sensor bat: lay mau moi). Bat lai khi dang bat: khong lam gi.
+    int before = device_state_set_power(enabled);
+    if (before == enabled) return DL_OK;
+
     if (g_config.type == DEVICE_IRRIGATION) return irrigation_set_power(enabled);
     if (g_config.type == DEVICE_FERTILIZER) return fertilizer_set_power(enabled);
     if (g_config.type == DEVICE_LIGHT)      return light_set_power(enabled);

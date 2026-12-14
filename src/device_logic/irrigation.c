@@ -2,6 +2,7 @@
 #include "logger.h"
 #include "param_parse.h"
 #include "logic_clock.h"
+#include "device_state.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,19 +78,17 @@ static void stop_pump(const char *source, const char *reason) {
 }
 
 // Tu dong chi chay khi bat nguon, AUTO_ENABLED=ON va het override (file 031 muc 11.3)
-static int auto_allowed(time_t now) {
-    return g_irr.power_on && g_irr.config.auto_enabled && now >= g_irr.manual_override_until;
+static int auto_allowed(void) {
+    return device_state_get_power() && g_irr.config.auto_enabled && !device_state_override_active();
 }
 
 int irrigation_init(void) {
     pthread_mutex_lock(&irr_mutex);
     memset(&g_irr, 0, sizeof(g_irr)); // Xoa sach trang thai (do am, mau, timer...)
-    g_irr.power_on = 0;
     g_irr.pump_on = 0;
     g_irr.sensor_data_valid = 0;
     g_irr.pump_start_time = 0;
     g_irr.pump_source = PUMP_SRC_NONE;
-    g_irr.manual_override_until = 0;
     snapshot_tracker_init(&g_irr.sample);
 
     // Cấu hình mặc định
@@ -110,7 +109,6 @@ int irrigation_init(void) {
 
 int irrigation_set_power(int enabled) {
     pthread_mutex_lock(&irr_mutex);
-    g_irr.power_on = enabled;
     if (!enabled) {
         stop_pump("COMMAND", "POWER_OFF"); // Tắt nguồn thì tắt bơm
     }
@@ -210,16 +208,16 @@ int irrigation_manual(const char *action) {
     int ret = 0;
     time_t now = logic_mono_now();
 
-    if (!g_irr.power_on) {
+    if (!device_state_get_power()) {
         ret = -4; // INVALID_STATE: Thiết bị đang tắt
     } 
     else if (strcmp(action, MANUAL_ACT_PUMP_ON) == 0) {
         start_watering(PUMP_SRC_MANUAL, now, "SUCCESS");
-        g_irr.manual_override_until = now + MANUAL_OVERRIDE_SEC;
+        device_state_start_override();
     }
     else if (strcmp(action, MANUAL_ACT_PUMP_OFF) == 0) {
         stop_pump("MANUAL", "SUCCESS");
-        g_irr.manual_override_until = now + MANUAL_OVERRIDE_SEC;
+        device_state_start_override();
     }
     else {
         ret = -2; // Không hỗ trợ action này
@@ -244,7 +242,7 @@ int irrigation_apply_snapshot(const SensorSnapshot *sample) {
 
         // Moi mau chi xet nguong mot lan, ngay khi nhan (file 031 muc 5.4, 5.5).
         // Mau den luc tat nguon, AUTO_ENABLED=OFF hoac dang override thi bo qua.
-        if (auto_allowed(now)) {
+        if (auto_allowed()) {
             if (sample->humidity < g_irr.config.hmin) {
                 start_watering(PUMP_SRC_AUTO, now, "HUMIDITY_LOW");
             } else if (sample->humidity >= g_irr.config.hmax) {
@@ -279,7 +277,7 @@ int irrigation_get_info(char *buffer, size_t capacity) {
     snprintf(buffer, capacity,
         "POWER=%s;PUMP_STATE=%s;AUTO_ENABLED=%s;HMIN=%g;HMAX=%g;SCHEDULE=%s;"
         "WATER_DURATION_SEC=%d;CURRENT_HUMIDITY=%s;SENSOR_DATA_VALID=%s",
-        g_irr.power_on ? "ON" : "OFF",
+        device_state_get_power() ? "ON" : "OFF",
         g_irr.pump_on ? "ON" : "OFF",
         g_irr.config.auto_enabled ? "ON" : "OFF",
         g_irr.config.hmin,
@@ -328,7 +326,7 @@ int irrigation_update(void) {
                 if (g_irr.schedule_last_day[i] == today) continue;
                 g_irr.schedule_last_day[i] = today;
 
-                if (!auto_allowed(now)) continue;
+                if (!auto_allowed()) continue;
                 if (!g_irr.sensor_data_valid || !snapshot_is_fresh(&g_irr.sample, now)) {
                     log_dev("SCHEDULE", "SKIP", "NO_FRESH_SAMPLE");
                 } else if (g_irr.current_humidity > g_irr.config.hmax) {

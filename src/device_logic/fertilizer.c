@@ -2,6 +2,7 @@
 #include "logger.h"
 #include "param_parse.h"
 #include "logic_clock.h"
+#include "device_state.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,12 +25,10 @@ static void start_cycle(const char *source, time_t now) {
 int fertilizer_init(void) {
     pthread_mutex_lock(&fert_mutex);
     memset(&g_fert, 0, sizeof(g_fert)); // Xoa sach trang thai (N/P/K, mau, timer...)
-    g_fert.power_on = 0;
     g_fert.fertilizing = 0;
     g_fert.sensor_data_valid = 0;
     g_fert.fertilize_start_time = 0;
     g_fert.cooldown_until = 0;
-    g_fert.manual_override_until = 0;
     snapshot_tracker_init(&g_fert.sample);
 
     // Cấu hình mặc định
@@ -46,7 +45,6 @@ int fertilizer_init(void) {
 
 int fertilizer_set_power(int enabled) {
     pthread_mutex_lock(&fert_mutex);
-    g_fert.power_on = enabled;
     if (!enabled) {
         if (g_fert.fertilizing) {
             g_fert.fertilizing = 0;
@@ -105,7 +103,7 @@ int fertilizer_manual(const char *action) {
     int ret = 0;
     time_t now = logic_mono_now();
 
-    if (!g_fert.power_on) {
+    if (!device_state_get_power()) {
         ret = -4; // Thiết bị đang tắt
     } 
     else if (strcmp(action, MANUAL_ACT_FERTILIZE) == 0) {
@@ -113,7 +111,7 @@ int fertilizer_manual(const char *action) {
             ret = -4; // Đang bón hoặc đang trong thời gian nghỉ
         } else {
             start_cycle("MANUAL", now);
-            g_fert.manual_override_until = now + MANUAL_OVERRIDE_SEC;
+            device_state_start_override();
         }
     } 
     else {
@@ -146,8 +144,8 @@ int fertilizer_apply_snapshot(const SensorSnapshot *sample) {
         int below = sample->nitrogen < g_fert.config.nmin ||
                     sample->phosphorus < g_fert.config.pmin ||
                     sample->potassium < g_fert.config.kmin;
-        if (below && g_fert.power_on && g_fert.config.auto_enabled && !g_fert.fertilizing &&
-            now >= g_fert.cooldown_until && now >= g_fert.manual_override_until) {
+        if (below && device_state_get_power() && g_fert.config.auto_enabled && !g_fert.fertilizing &&
+            now >= g_fert.cooldown_until && !device_state_override_active()) {
             start_cycle("AUTO", now);
         }
         rc = 0;
@@ -180,7 +178,7 @@ int fertilizer_get_info(char *buffer, size_t capacity) {
         "POWER=%s;FERTILIZING=%s;AUTO_ENABLED=%s;NMIN=%g;PMIN=%g;KMIN=%g;"
         "CURRENT_N=%s;CURRENT_P=%s;CURRENT_K=%s;"
         "CONCENTRATION_G_PER_L=%g;VOLUME_L=%g;FERTILIZER_MASS_G=%g",
-        g_fert.power_on ? "ON" : "OFF",
+        device_state_get_power() ? "ON" : "OFF",
         g_fert.fertilizing ? "YES" : "NO",
         g_fert.config.auto_enabled ? "ON" : "OFF",
         g_fert.config.nmin, g_fert.config.pmin, g_fert.config.kmin,

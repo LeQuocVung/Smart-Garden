@@ -33,7 +33,6 @@ typedef struct {
 } IrrigationConfig;
 
 typedef struct {
-    int power_on;
     int pump_on;
     
     double current_humidity;
@@ -41,7 +40,6 @@ typedef struct {
     
     time_t pump_start_time;      // Thời điểm bật bơm (để đếm ngược thời gian tưới)
     int pump_source;             // PUMP_SRC_*: bom dang chay do dau
-    time_t manual_override_until; // Thời điểm hết hạn override
     SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
     int schedule_last_day[MAX_SCHEDULES]; // Ngay (nam*1000+yday) moc lich da chay
     

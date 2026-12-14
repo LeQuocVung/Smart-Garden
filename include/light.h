@@ -16,10 +16,8 @@ typedef struct {
 } LightConfig;
 
 typedef struct {
-    int power_on;
     int light_on;
     
-    time_t manual_override_until;
     
     LightConfig config;
 } LightDevice;

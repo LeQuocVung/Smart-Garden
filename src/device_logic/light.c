@@ -2,6 +2,7 @@
 #include "logger.h"
 #include "param_parse.h"
 #include "logic_clock.h"
+#include "device_state.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,9 +15,7 @@ static pthread_mutex_t light_mutex = PTHREAD_MUTEX_INITIALIZER;
 int light_init(void) {
     pthread_mutex_lock(&light_mutex);
     
-    g_light.power_on = 0;
     g_light.light_on = 0;
-    g_light.manual_override_until = 0;
 
     // Cấu hình mặc định
     g_light.config.start_hour = 18;
@@ -32,7 +31,6 @@ int light_init(void) {
 
 int light_set_power(int enabled) {
     pthread_mutex_lock(&light_mutex);
-    g_light.power_on = enabled;
     if (!enabled) {
         g_light.light_on = 0;
         log_dev("COMMAND", "LIGHT_OFF", "POWER_OFF");
@@ -90,19 +88,18 @@ int light_set_param(const char *key, const char *value) {
 int light_manual(const char *action) {
     pthread_mutex_lock(&light_mutex);
     int ret = 0;
-    time_t now = logic_mono_now();
 
-    if (!g_light.power_on) {
+    if (!device_state_get_power()) {
         ret = -4; // Thiết bị đang tắt
     }
     else if (strcmp(action, MANUAL_ACT_LIGHT_ON) == 0) {
         g_light.light_on = 1;
-        g_light.manual_override_until = now + MANUAL_OVERRIDE_SEC;
+        device_state_start_override();
         log_dev("MANUAL", "LIGHT_ON", "SUCCESS");
     }
     else if (strcmp(action, MANUAL_ACT_LIGHT_OFF) == 0) {
         g_light.light_on = 0;
-        g_light.manual_override_until = now + MANUAL_OVERRIDE_SEC;
+        device_state_start_override();
         log_dev("MANUAL", "LIGHT_OFF", "SUCCESS");
     }
     else {
@@ -117,7 +114,7 @@ int light_get_info(char *buffer, size_t capacity) {
     pthread_mutex_lock(&light_mutex);
     snprintf(buffer, capacity, 
         "POWER=%s;LIGHT_STATE=%s;POWER_WATT=%g;SCHEDULE_ENABLED=%s;SCHEDULE=%02d:%02d-%02d:%02d",
-        g_light.power_on ? "ON" : "OFF",
+        device_state_get_power() ? "ON" : "OFF",
         g_light.light_on ? "ON" : "OFF",
         g_light.config.power_watt,
         g_light.config.schedule_enabled ? "ON" : "OFF",
@@ -130,7 +127,6 @@ int light_get_info(char *buffer, size_t capacity) {
 
 // Hàm xử lý tự động theo lịch (gọi mỗi 1 giây)
 int light_update(void) {
-    time_t now = logic_mono_now();
     time_t wall = logic_wall_now();
     struct tm local_time;
     localtime_r(&wall, &local_time);
@@ -139,7 +135,7 @@ int light_update(void) {
     pthread_mutex_lock(&light_mutex);
 
     // Nếu đang trong thời gian Override (vừa bấm tay) hoặc đang tắt nguồn -> Không can thiệp
-    if (now < g_light.manual_override_until || !g_light.power_on) {
+    if (device_state_override_active() || !device_state_get_power()) {
         pthread_mutex_unlock(&light_mutex);
         return 0;
     }

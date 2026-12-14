@@ -8,7 +8,6 @@
 
 // Snapshot moi nhat cua Sensor (file 00 muc 3.7, file 031 muc 4)
 typedef struct {
-    int power_on;
     double humidity;
     double nitrogen;
     double phosphorus;
@@ -30,7 +29,8 @@ typedef struct {
 
 // Khoi tao: nguon tat, chua co mau. Mau dau lay ngay khi bat nguon.
 int sensor_init(int sample_interval_min);
-// Tat: dung lay mau, INFO tra '-'. Bat lai: lay mau moi ngay.
+// Goi khi nguon doi (device_state giu trang thai). Tat: dung lay mau, INFO
+// tra '-'. Bat: lay mau moi ngay.
 int sensor_set_power(int enabled);
 int sensor_get_data(SensorData *out_data);
 int sensor_set_interval(int interval_min);
