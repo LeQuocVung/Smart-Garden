@@ -412,9 +412,74 @@ static void test_irrigation_stale_sample_stops_pump(void) {
     CHECK(info_is("PUMP_STATE", "ON"));
 }
 
+// ---------------------------------------------------------------- Bon tu dong
+
+static void setup_auto_fertilizer(void) {
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    device_logic_set_power(1);
+    device_logic_set_param("AUTO_ENABLED", "ON");   // NMIN 20, PMIN 15, KMIN 25
+}
+
+static int count_cycles(int seconds) {
+    int cycles = 0;
+    int was = 0;
+    for (int i = 0; i < seconds; i++) {
+        tick(1);
+        const char *v = info_get("FERTILIZING");
+        int now = v && strcmp(v, "YES") == 0;
+        if (now && !was) cycles++;
+        was = now;
+    }
+    return cycles;
+}
+
+static void test_fertilizer_sample_evaluated_once(void) {
+    printf("fertilizer: moi mau chi kich hoat toi da mot chu ky\n");
+    SensorSnapshot s;
+
+    // Mot mau 15/10/20 trong 600s: dung 1 chu ky (truoc day 10 chu ky)
+    setup_auto_fertilizer();
+    s = make_sample("a1b2.1", 2, 0, 15, 10, 20);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(info_is("FERTILIZING", "YES"));
+    tick(5);
+    CHECK(info_is("FERTILIZING", "NO"));
+    CHECK(count_cycles(600) == 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);   // gui lai sau mat ACK
+    CHECK(info_is("FERTILIZING", "NO"));
+
+    // Mau moi den luc cooldown bi bo, khong bon sau khi het cooldown
+    setup_auto_fertilizer();
+    s = make_sample("a1b2.1", 2, 0, 15, 10, 20);
+    device_logic_apply_snapshot(&s);
+    tick(10);                                          // xong chu ky, dang nghi
+    s = make_sample("a1b2.2", 2, 0, 15, 10, 20);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(count_cycles(120) == 0);
+    s = make_sample("a1b2.3", 2, 0, 15, 10, 20);       // het cooldown: mau moi bon tiep
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("FERTILIZING", "YES"));
+
+    // Du nguong: khong bon
+    setup_auto_fertilizer();
+    s = make_sample("a1b2.1", 2, 0, 30, 20, 25);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("FERTILIZING", "NO"));
+
+    // Mau den luc override (sau FERTILIZE tay) khong de danh
+    setup_auto_fertilizer();
+    CHECK(device_logic_manual("FERTILIZE", "-") == DL_OK);
+    tick(30);
+    s = make_sample("a1b2.1", 2, 0, 15, 10, 20);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(count_cycles(200) == 0);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
+
+    test_fertilizer_sample_evaluated_once();
 
     test_irrigation_stale_sample_stops_pump();
 

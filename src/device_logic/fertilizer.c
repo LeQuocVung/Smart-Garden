@@ -11,6 +11,16 @@
 static FertilizerDevice g_fert;
 static pthread_mutex_t fert_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+// Bat dau mot chu ky bon FERTILIZE_DURATION_SEC; goi khi dang giu fert_mutex
+static void start_cycle(const char *source, time_t now) {
+    char result[64];
+    g_fert.fertilizing = 1;
+    g_fert.fertilize_start_time = now;
+    snprintf(result, sizeof(result), "STARTED mass_g=%g",
+             g_fert.config.concentration_g_per_l * g_fert.config.volume_l);
+    log_dev(source, "FERTILIZE", result);
+}
+
 int fertilizer_init(void) {
     pthread_mutex_lock(&fert_mutex);
     memset(&g_fert, 0, sizeof(g_fert)); // Xoa sach trang thai (N/P/K, mau, timer...)
@@ -102,10 +112,8 @@ int fertilizer_manual(const char *action) {
         if (g_fert.fertilizing || now < g_fert.cooldown_until) {
             ret = -4; // Đang bón hoặc đang trong thời gian nghỉ
         } else {
-            g_fert.fertilizing = 1;
-            g_fert.fertilize_start_time = now;
+            start_cycle("MANUAL", now);
             g_fert.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-            log_dev("MANUAL", "FERTILIZE", "STARTED");
         }
     } 
     else {
@@ -131,6 +139,17 @@ int fertilizer_apply_snapshot(const SensorSnapshot *sample) {
         g_fert.current_k = sample->potassium;
         g_fert.sensor_data_valid = 1;
         log_dev("RELAY", "SAMPLE_ACCEPTED", sample->sample_id);
+
+        // Snapshot hop le duoc xet mot lan (file 031 muc 6.5, file 00 muc 4.5):
+        // kich hoat toi da mot chu ky. Mau den luc dang bon, cooldown hoac
+        // override khong duoc de danh de bon sau.
+        int below = sample->nitrogen < g_fert.config.nmin ||
+                    sample->phosphorus < g_fert.config.pmin ||
+                    sample->potassium < g_fert.config.kmin;
+        if (below && g_fert.power_on && g_fert.config.auto_enabled && !g_fert.fertilizing &&
+            now >= g_fert.cooldown_until && now >= g_fert.manual_override_until) {
+            start_cycle("AUTO", now);
+        }
         rc = 0;
     } else if (rc == SNAPSHOT_DUPLICATE) {
         rc = 0; // ACK nhung khong gia han, khong kich hoat lai
@@ -174,29 +193,8 @@ int fertilizer_update(void) {
         }
     }
 
-    // 2. Logic tự động (chỉ chạy khi thỏa mãn điều kiện)
-    if (g_fert.power_on && g_fert.config.auto_enabled && !g_fert.fertilizing) {
-        
-        // Nếu đang trong thời gian override hoặc cooldown -> Không làm gì
-        if (now < g_fert.manual_override_until || now < g_fert.cooldown_until) {
-            pthread_mutex_unlock(&fert_mutex);
-            return 0;
-        }
-
-        // Kiểm tra dữ liệu cảm biến
-        if (g_fert.sensor_data_valid && snapshot_is_fresh(&g_fert.sample, now)) {
-            
-            // Nếu bất kỳ chỉ số nào dưới ngưỡng -> Kích hoạt bón
-            if (g_fert.current_n < g_fert.config.nmin || 
-                g_fert.current_p < g_fert.config.pmin || 
-                g_fert.current_k < g_fert.config.kmin) {
-                
-                g_fert.fertilizing = 1;
-                g_fert.fertilize_start_time = now;
-                log_dev("AUTO", "FERTILIZE", "STARTED_LOW_NPK");
-            }
-        }
-    }
+    // Khong xet nguong o day: moi mau chi duoc xet mot lan trong apply_snapshot,
+    // neu khong cu het cooldown mau cu lai kich hoat them mot chu ky bon.
 
     pthread_mutex_unlock(&fert_mutex);
     return 0;
