@@ -1,5 +1,6 @@
 #include "device_logic.h"
 #include "logger.h"
+#include "param_parse.h"
 #include "sensor.h"
 #include "irrigation.h"
 #include "fertilizer.h"
@@ -94,8 +95,9 @@ int device_logic_set_param(const char *key, const char *value) {
     if (!key || !value) return DL_ERR_INVALID_ARG;
     if (g_config.type == DEVICE_SENSOR) {
         if (strcmp(key, PARAM_SAMPLE_INTERVAL_MIN) == 0) {
-            int interval = atoi(value);
-            return (sensor_set_interval(interval) == 0) ? 0 : -1;
+            int interval;
+            if (parse_int_range(value, MIN_SAMPLE_INTERVAL_MIN, MAX_SAMPLE_INTERVAL_MIN, &interval) != 0) return DL_ERR_INVALID_ARG;
+            return (sensor_set_interval(interval) == 0) ? DL_OK : DL_ERR_INVALID_ARG;
         }
     }
     if (g_config.type == DEVICE_IRRIGATION) 

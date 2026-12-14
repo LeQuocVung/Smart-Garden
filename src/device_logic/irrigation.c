@@ -1,5 +1,6 @@
 #include "irrigation.h"
 #include "logger.h"
+#include "param_parse.h"
 #include "logic_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,31 +48,38 @@ int irrigation_set_param(const char *key, const char *value) {
     int ret = 0;
 
     if (strcmp(key, PARAM_HMIN) == 0) {
-        double val = atof(value);
-        if (val >= 0 && val < g_irr.config.hmax) {
+        // 0 <= HMIN < HMAX <= 100
+        double val;
+        if (parse_double_range(value, 0.0, 100.0, &val) == 0 && val < g_irr.config.hmax) {
             g_irr.config.hmin = val;
         } else {
             ret = -1;
         }
-    } 
+    }
     else if (strcmp(key, PARAM_HMAX) == 0) {
-        double val = atof(value);
-        if (val > g_irr.config.hmin && val <= 100.0) {
+        double val;
+        if (parse_double_range(value, 0.0, 100.0, &val) == 0 && val > g_irr.config.hmin) {
             g_irr.config.hmax = val;
         } else {
             ret = -1;
         }
     }
     else if (strcmp(key, PARAM_WATER_DURATION_SEC) == 0) {
-        int val = atoi(value);
-        if (val > 0) {
+        // So nguyen > 0; gioi han 1 ngay de tranh gia tri vo ly
+        int val;
+        if (parse_int_range(value, 1, 86400, &val) == 0) {
             g_irr.config.water_duration_sec = val;
         } else {
             ret = -1;
         }
     }
     else if (strcmp(key, PARAM_AUTO_ENABLED) == 0) {
-        g_irr.config.auto_enabled = (strcmp(value, VAL_ON) == 0) ? 1 : 0;
+        int val;
+        if (parse_on_off(value, &val) == 0) {
+            g_irr.config.auto_enabled = val;
+        } else {
+            ret = -1;
+        }
     }
     else {
         ret = -2; // Không hỗ trợ param này

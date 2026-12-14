@@ -16,4 +16,10 @@ typedef struct {
     int valid;
 } SensorSnapshot;
 
+// Mien gia tri dung chung (file 00 muc 3.7): do am %, N/P/K mg/kg
+#define HUMIDITY_MIN_PCT 0.0
+#define HUMIDITY_MAX_PCT 100.0
+#define NPK_MIN_MG_KG 0.0
+#define NPK_MAX_MG_KG 1000.0
+
 #endif // SENSOR_SNAPSHOT_H

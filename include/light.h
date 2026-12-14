@@ -4,13 +4,15 @@
 #include <time.h>
 #include "protocol.h"
 
+#define MAX_POWER_WATT 100000.0
+
 typedef struct {
     int start_hour;
     int start_minute;
     int end_hour;
     int end_minute;
     int schedule_enabled;
-    int power_watt;
+    double power_watt;
 } LightConfig;
 
 typedef struct {

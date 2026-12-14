@@ -1,5 +1,6 @@
 #include "light.h"
 #include "logger.h"
+#include "param_parse.h"
 #include "logic_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +24,7 @@ int light_init(void) {
     g_light.config.end_hour = 22;
     g_light.config.end_minute = 0;
     g_light.config.schedule_enabled = 0;
-    g_light.config.power_watt = 60;
+    g_light.config.power_watt = 60.0;
 
     pthread_mutex_unlock(&light_mutex);
     return 0;
@@ -45,24 +46,35 @@ int light_set_param(const char *key, const char *value) {
     int ret = 0;
 
     if (strcmp(key, PARAM_POWER_WATT) == 0) {
-        int val = atoi(value);
-        if (val > 0) g_light.config.power_watt = val; else ret = -1;
+        // Kieu Float, > 0 (file 00 muc 3.7)
+        double val;
+        if (parse_double_range(value, 0.0, MAX_POWER_WATT, &val) == 0 && val > 0) {
+            g_light.config.power_watt = val;
+        } else {
+            ret = -1;
+        }
     }
     else if (strcmp(key, PARAM_SCHEDULE_ENABLED) == 0) {
-        g_light.config.schedule_enabled = (strcmp(value, VAL_ON) == 0) ? 1 : 0;
+        int val;
+        if (parse_on_off(value, &val) == 0) g_light.config.schedule_enabled = val; else ret = -1;
     }
     else if (strcmp(key, PARAM_SCHEDULE) == 0) {
-        // Parse chuỗi "18:00-22:00"
+        // Dung dinh dang "HH:MM-HH:MM"; gio bat va gio tat phai khac nhau
         int sh, sm, eh, em;
-        if (sscanf(value, "%d:%d-%d:%d", &sh, &sm, &eh, &em) == 4) {
-            if (sh >= 0 && sh < 24 && eh >= 0 && eh < 24 && sm >= 0 && sm < 60 && em >= 0 && em < 60) {
-                g_light.config.start_hour = sh;
-                g_light.config.start_minute = sm;
-                g_light.config.end_hour = eh;
-                g_light.config.end_minute = em;
-            } else {
-                ret = -1;
-            }
+        char start[8], end[8];
+        const char *dash = strchr(value, '-');
+        if (dash && dash - value == 5 && strlen(dash + 1) == 5) {
+            memcpy(start, value, 5); start[5] = '\0';
+            memcpy(end, dash + 1, 5); end[5] = '\0';
+        } else {
+            start[0] = end[0] = '\0';
+        }
+        if (parse_hhmm(start, &sh, &sm) == 0 && parse_hhmm(end, &eh, &em) == 0 &&
+            (sh != eh || sm != em)) {
+            g_light.config.start_hour = sh;
+            g_light.config.start_minute = sm;
+            g_light.config.end_hour = eh;
+            g_light.config.end_minute = em;
         } else {
             ret = -1;
         }
@@ -104,7 +116,7 @@ int light_manual(const char *action) {
 int light_get_info(char *buffer, size_t capacity) {
     pthread_mutex_lock(&light_mutex);
     snprintf(buffer, capacity, 
-        "POWER=%s;LIGHT_STATE=%s;POWER_WATT=%d;SCHEDULE_ENABLED=%s;SCHEDULE=%02d:%02d-%02d:%02d",
+        "POWER=%s;LIGHT_STATE=%s;POWER_WATT=%g;SCHEDULE_ENABLED=%s;SCHEDULE=%02d:%02d-%02d:%02d",
         g_light.power_on ? "ON" : "OFF",
         g_light.light_on ? "ON" : "OFF",
         g_light.config.power_watt,

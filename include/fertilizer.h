@@ -5,6 +5,10 @@
 #include "protocol.h"
 #include "sensor_snapshot.h"
 
+// Gioi han tren cua C va V de m = C * V nam trong mien mo phong
+#define MAX_CONCENTRATION_G_PER_L 1000.0
+#define MAX_VOLUME_L 1000.0
+
 typedef struct {
     double nmin;
     double pmin;

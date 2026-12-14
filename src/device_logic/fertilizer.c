@@ -1,5 +1,6 @@
 #include "fertilizer.h"
 #include "logger.h"
+#include "param_parse.h"
 #include "logic_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,28 +51,28 @@ int fertilizer_set_param(const char *key, const char *value) {
     pthread_mutex_lock(&fert_mutex);
     int ret = 0;
 
+    double val;
+    int flag;
+
+    // N/P/K va nguong dung mg/kg, mien 0-1000 (file 00 muc 3.7)
     if (strcmp(key, PARAM_NMIN) == 0) {
-        double val = atof(value);
-        if (val >= 0) g_fert.config.nmin = val; else ret = -1;
-    } 
+        if (parse_double_range(value, NPK_MIN_MG_KG, NPK_MAX_MG_KG, &val) == 0) g_fert.config.nmin = val; else ret = -1;
+    }
     else if (strcmp(key, PARAM_PMIN) == 0) {
-        double val = atof(value);
-        if (val >= 0) g_fert.config.pmin = val; else ret = -1;
+        if (parse_double_range(value, NPK_MIN_MG_KG, NPK_MAX_MG_KG, &val) == 0) g_fert.config.pmin = val; else ret = -1;
     }
     else if (strcmp(key, PARAM_KMIN) == 0) {
-        double val = atof(value);
-        if (val >= 0) g_fert.config.kmin = val; else ret = -1;
+        if (parse_double_range(value, NPK_MIN_MG_KG, NPK_MAX_MG_KG, &val) == 0) g_fert.config.kmin = val; else ret = -1;
     }
+    // C > 0 va V > 0; gioi han tren de khoi luong m = C*V nam trong mien mo phong
     else if (strcmp(key, PARAM_CONCENTRATION) == 0) {
-        double val = atof(value);
-        if (val > 0) g_fert.config.concentration_g_per_l = val; else ret = -1;
+        if (parse_double_range(value, 0.0, MAX_CONCENTRATION_G_PER_L, &val) == 0 && val > 0) g_fert.config.concentration_g_per_l = val; else ret = -1;
     }
     else if (strcmp(key, PARAM_VOLUME) == 0) {
-        double val = atof(value);
-        if (val > 0) g_fert.config.volume_l = val; else ret = -1;
+        if (parse_double_range(value, 0.0, MAX_VOLUME_L, &val) == 0 && val > 0) g_fert.config.volume_l = val; else ret = -1;
     }
     else if (strcmp(key, PARAM_AUTO_ENABLED) == 0) {
-        g_fert.config.auto_enabled = (strcmp(value, VAL_ON) == 0) ? 1 : 0;
+        if (parse_on_off(value, &flag) == 0) g_fert.config.auto_enabled = flag; else ret = -1;
     }
     else {
         ret = -2;

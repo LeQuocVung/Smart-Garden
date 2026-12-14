@@ -188,11 +188,58 @@ static void test_return_codes(void) {
     CHECK(device_logic_set_param("NO_SUCH_KEY", "1") == DL_ERR_UNSUPPORTED);
 }
 
+// ---------------------------------------------------------------- Tham so
+
+static void test_param_validation(void) {
+    printf("tham so: tu choi gia tri sai\n");
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(device_logic_set_param("HMIN", "abc") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HMIN", "") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HMIN", "20x") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HMIN", "-1") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HMIN", "nan") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HMIN", "80") == DL_ERR_INVALID_ARG);  // >= HMAX 70
+    CHECK(device_logic_set_param("HMAX", "101") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("HMIN", "25.5") == DL_OK);
+    CHECK(info_is("HMIN", "25.5"));
+    CHECK(device_logic_set_param("AUTO_ENABLED", "abc") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("AUTO_ENABLED", "on") == DL_ERR_INVALID_ARG);
+    CHECK(info_is("AUTO_ENABLED", "OFF"));
+    CHECK(device_logic_set_param("AUTO_ENABLED", "ON") == DL_OK);
+    CHECK(device_logic_set_param("WATER_DURATION_SEC", "0") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("WATER_DURATION_SEC", "1.5") == DL_ERR_INVALID_ARG);
+
+    start_device("DEV-F01", DEVICE_FERTILIZER);
+    CHECK(device_logic_set_param("NMIN", "5000") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("NMIN", "-1") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("NMIN", "1000") == DL_OK);
+    CHECK(device_logic_set_param("CONCENTRATION_G_PER_L", "inf") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("CONCENTRATION_G_PER_L", "0") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("VOLUME_L", "abc") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("VOLUME_L", "2") == DL_OK);
+
+    start_device("DEV-L01", DEVICE_LIGHT);
+    CHECK(device_logic_set_param("POWER_WATT", "60.5") == DL_OK);
+    CHECK(info_is("POWER_WATT", "60.5"));
+    CHECK(device_logic_set_param("POWER_WATT", "0") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE", "6:00-7:00") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE", "06:00-07:00x") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE", "06:00-06:00") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SCHEDULE_ENABLED", "YES") == DL_ERR_INVALID_ARG);
+
+    start_device("DEV-S01", DEVICE_SENSOR);
+    CHECK(device_logic_set_param("SAMPLE_INTERVAL_MIN", "0") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SAMPLE_INTERVAL_MIN", "11") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SAMPLE_INTERVAL_MIN", "5abc") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("SAMPLE_INTERVAL_MIN", "1") == DL_OK);
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
     test_return_codes();
+    test_param_validation();
 
     test_irrigation_manual_and_timer();
     test_irrigation_duplicate_sample();
