@@ -1,5 +1,6 @@
 #include "fertilizer.h"
 #include "logger.h"
+#include "logic_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,7 +84,7 @@ int fertilizer_set_param(const char *key, const char *value) {
 int fertilizer_manual(const char *action) {
     pthread_mutex_lock(&fert_mutex);
     int ret = 0;
-    time_t now = time(NULL);
+    time_t now = logic_mono_now();
 
     if (!g_fert.power_on) {
         ret = -4; // Thiết bị đang tắt
@@ -121,7 +122,7 @@ int fertilizer_apply_snapshot(const SensorSnapshot *sample) {
     g_fert.current_p = sample->phosphorus;
     g_fert.current_k = sample->potassium;
     g_fert.sensor_data_valid = 1;
-    g_fert.last_sensor_update = time(NULL);
+    g_fert.last_sensor_update = logic_mono_now();
     strncpy(g_fert.last_sample_id, sample->sample_id, sizeof(g_fert.last_sample_id) - 1);
 
     pthread_mutex_unlock(&fert_mutex);
@@ -147,7 +148,7 @@ int fertilizer_get_info(char *buffer, size_t capacity) {
 
 // Hàm xử lý chu kỳ bón và tự động
 int fertilizer_update(void) {
-    time_t now = time(NULL);
+    time_t now = logic_mono_now();
     pthread_mutex_lock(&fert_mutex);
 
     // 1. Kiểm tra kết thúc chu trình bón (kéo dài 5 giây)

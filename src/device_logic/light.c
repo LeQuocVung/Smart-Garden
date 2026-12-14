@@ -1,5 +1,6 @@
 #include "light.h"
 #include "logger.h"
+#include "logic_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,7 +78,7 @@ int light_set_param(const char *key, const char *value) {
 int light_manual(const char *action) {
     pthread_mutex_lock(&light_mutex);
     int ret = 0;
-    time_t now = time(NULL);
+    time_t now = logic_mono_now();
 
     if (!g_light.power_on) {
         ret = -4; // Thiết bị đang tắt
@@ -117,9 +118,11 @@ int light_get_info(char *buffer, size_t capacity) {
 
 // Hàm xử lý tự động theo lịch (gọi mỗi 1 giây)
 int light_update(void) {
-    time_t now = time(NULL);
-    struct tm *local_time = localtime(&now);
-    int current_mins = local_time->tm_hour * 60 + local_time->tm_min;
+    time_t now = logic_mono_now();
+    time_t wall = logic_wall_now();
+    struct tm local_time;
+    localtime_r(&wall, &local_time);
+    int current_mins = local_time.tm_hour * 60 + local_time.tm_min;
 
     pthread_mutex_lock(&light_mutex);
 

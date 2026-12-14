@@ -11,7 +11,7 @@ void log_event(const char *device_id, const char *source, const char *event, con
     pthread_mutex_lock(&log_mutex);
     
     // Tạo thư mục logs nếu chưa có
-    //mkdir("logs", 0777); 
+    mkdir("logs", 0755);
     
     char filename[128];
     snprintf(filename, sizeof(filename), "logs/%s.log", device_id);
@@ -19,9 +19,10 @@ void log_event(const char *device_id, const char *source, const char *event, con
     FILE *f = fopen(filename, "a");
     if (f) {
         time_t now = time(NULL);
-        struct tm *t = localtime(&now);
+        struct tm t;
+        localtime_r(&now, &t);
         char time_str[32];
-        strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S", t);
+        strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S", &t);
         
         fprintf(f, "%s | %s | %s | %s | %s\n", time_str, device_id, event, source, result);
         fclose(f);

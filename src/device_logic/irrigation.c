@@ -1,5 +1,6 @@
 #include "irrigation.h"
 #include "logger.h"
+#include "logic_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,7 +84,7 @@ int irrigation_set_param(const char *key, const char *value) {
 int irrigation_manual(const char *action) {
     pthread_mutex_lock(&irr_mutex);
     int ret = 0;
-    time_t now = time(NULL);
+    time_t now = logic_mono_now();
 
     if (!g_irr.power_on) {
         ret = -4; // INVALID_STATE: Thiết bị đang tắt
@@ -120,7 +121,7 @@ int irrigation_apply_snapshot(const SensorSnapshot *sample) {
 
     g_irr.current_humidity = sample->humidity;
     g_irr.sensor_data_valid = 1;
-    g_irr.last_sensor_update = time(NULL); // Lưu thời điểm nhận
+    g_irr.last_sensor_update = logic_mono_now(); // Lưu thời điểm nhận
     strncpy(g_irr.last_sample_id, sample->sample_id, sizeof(g_irr.last_sample_id) - 1);
 
     pthread_mutex_unlock(&irr_mutex);
@@ -146,7 +147,7 @@ int irrigation_get_info(char *buffer, size_t capacity) {
 
 // Hàm này được gọi mỗi 1 giây từ device_logic_update()
 int irrigation_update(void) {
-    time_t now = time(NULL);
+    time_t now = logic_mono_now();
     pthread_mutex_lock(&irr_mutex);
 
     // 1. Kiểm tra tự động tắt bơm sau khi hết thời gian tưới

@@ -1,5 +1,6 @@
 #include "sensor.h"
 #include "logger.h"
+#include "logic_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,9 +38,9 @@ int sensor_init(int sample_interval_min) {
         g_sensor.sample_interval_min = sample_interval_min;
     }
     
-    g_sensor.last_update = time(NULL);
+    g_sensor.last_update = logic_wall_now();
     g_sensor.valid = 1;
-    g_last_sample_time = time(NULL);
+    g_last_sample_time = logic_mono_now();
     
     pthread_mutex_unlock(&sensor_mutex);
     return 0;
@@ -68,7 +69,7 @@ int sensor_set_interval(int interval_min) {
 }
 
 int sensor_update(void) {
-    time_t now = time(NULL);
+    time_t now = logic_mono_now();
     
     pthread_mutex_lock(&sensor_mutex);
     
@@ -81,7 +82,7 @@ int sensor_update(void) {
         g_sensor.phosphorus = clamp(g_sensor.phosphorus + random_double(-1.0, 1.0), 0.0, 1000.0);
         g_sensor.potassium = clamp(g_sensor.potassium + random_double(-1.0, 1.0), 0.0, 1000.0);
         
-        g_sensor.last_update = now;
+        g_sensor.last_update = logic_wall_now();
         g_last_sample_time = now;
         
         char log_msg[128];
