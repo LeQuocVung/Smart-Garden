@@ -4,7 +4,8 @@
 #include "irrigation.h"
 #include "fertilizer.h"
 #include "light.h"
-#include "device_config.h" // Thêm include này để dùng load_device_config
+#include "device_config.h"
+#include "device_state.h" // Thêm include này
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -15,6 +16,9 @@ int device_logic_init(const DeviceConfig *config) {
     if (!config) return -1;
     memcpy(&g_config, config, sizeof(DeviceConfig));
     log_event(g_config.device_id, "SYSTEM", "INIT", "SUCCESS");
+
+    // Khởi tạo trạng thái chung
+    device_state_init(); // Thêm dòng này
 
     // 1. Khởi tạo mặc định cho từng thiết bị
     switch (g_config.type) {
@@ -73,6 +77,8 @@ int device_logic_get_info(char *buffer, size_t capacity) {
 
 int device_logic_set_power(int enabled) {
     log_event(g_config.device_id, "COMMAND", "SET_POWER", enabled ? "ON" : "OFF");
+    device_state_set_power(enabled); // Lưu vào trạng thái chung
+    
     if (g_config.type == DEVICE_IRRIGATION) return irrigation_set_power(enabled);
     if (g_config.type == DEVICE_FERTILIZER) return fertilizer_set_power(enabled);
     if (g_config.type == DEVICE_LIGHT)      return light_set_power(enabled);

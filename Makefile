@@ -8,7 +8,8 @@ SRCS = src/common/logger.c \
        src/device_logic/irrigation.c \
        src/device_logic/fertilizer.c \
        src/device_logic/light.c \
-       src/device_logic/device_config.c
+       src/device_logic/device_config.c \
+       src/device_logic/device_state.c
 
 OBJS = $(SRCS:.c=.o)
 
