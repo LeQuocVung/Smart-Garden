@@ -312,17 +312,89 @@ static void test_sample_validation(void) {
     CHECK(atof(info_get("CURRENT_K")) == 20.0);
 }
 
+// ---------------------------------------------------------------- Tuoi tu dong
+
+static void setup_auto_irrigation(void) {
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    device_logic_set_power(1);
+    device_logic_set_param("HUMIDITY_RANGE", "30,70");
+    device_logic_set_param("WATER_DURATION_SEC", "90");
+    device_logic_set_param("AUTO_ENABLED", "ON");
+}
+
+static void test_irrigation_sample_evaluated_once(void) {
+    printf("irrigation: moi mau chi xet nguong mot lan\n");
+    SensorSnapshot s;
+
+    // Mot mau 25%: tuoi dung 90s roi dung, khong bat lai tu mau cu
+    setup_auto_irrigation();
+    s = make_sample("a1b2.1", 2, 25, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(89);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    tick(1);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    tick(300);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);   // gui lai sau mat ACK
+    CHECK(info_is("PUMP_STATE", "OFF"));               // khong kich hoat lan hai
+
+    // Kich ban demo file 031 muc 21: 25% -> bom ON, 75% (mau moi) -> bom OFF
+    setup_auto_irrigation();
+    s = make_sample("a1b2.1", 2, 25, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    tick(60);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    s = make_sample("a1b2.2", 2, 75, 0, 0, 0);
+    CHECK(device_logic_apply_snapshot(&s) == DL_OK);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // Giua hai nguong: giu trang thai
+    setup_auto_irrigation();
+    s = make_sample("a1b2.1", 2, 25, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    s = make_sample("a1b2.2", 2, 50, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("PUMP_STATE", "ON"));
+    s = make_sample("a1b2.3", 2, 25, 0, 0, 0);       // bom dang chay: khong mo chu ky moi
+    device_logic_apply_snapshot(&s);
+    tick(90);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // AUTO_ENABLED=OFF: khong tu tuoi
+    setup_auto_irrigation();
+    device_logic_set_param("AUTO_ENABLED", "OFF");
+    s = make_sample("a1b2.1", 2, 25, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // Mau den luc override khong duoc de danh tuoi sau
+    setup_auto_irrigation();
+    CHECK(device_logic_manual("PUMP_OFF", "-") == DL_OK);
+    s = make_sample("a1b2.1", 2, 25, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+    tick(120);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+
+    // Tat nguon: mau thap khong bat bom
+    setup_auto_irrigation();
+    device_logic_set_power(0);
+    s = make_sample("a1b2.1", 2, 25, 0, 0, 0);
+    device_logic_apply_snapshot(&s);
+    CHECK(info_is("PUMP_STATE", "OFF"));
+}
+
 int main(void) {
     setenv("TZ", "UTC", 1);
     tzset();
 
     test_sample_validation();
-
+    test_irrigation_sample_evaluated_once();
     test_humidity_range();
-
     test_return_codes();
     test_param_validation();
-
     test_irrigation_manual_and_timer();
     test_irrigation_duplicate_sample();
     test_fertilizer_manual_cycle();

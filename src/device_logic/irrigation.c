@@ -11,6 +11,37 @@
 static IrrigationDevice g_irr;
 static pthread_mutex_t irr_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+static const char *source_name(int source) {
+    switch (source) {
+        case PUMP_SRC_AUTO:     return "AUTO";
+        case PUMP_SRC_SCHEDULE: return "SCHEDULE";
+        case PUMP_SRC_MANUAL:   return "MANUAL";
+        default:                return "NONE";
+    }
+}
+
+// Ham bat bom duy nhat cho moi nguon (file 00 muc 4.5). Goi khi dang giu irr_mutex.
+// Bom dang chay thi khong mo them chu ky moi; rieng lenh tay tinh lai thoi luong.
+static void start_watering(int source, time_t now, const char *reason) {
+    if (g_irr.pump_on && source != PUMP_SRC_MANUAL) return;
+    g_irr.pump_on = 1;
+    g_irr.pump_source = source;
+    g_irr.pump_start_time = now;
+    log_dev(source_name(source), "PUMP_ON", reason);
+}
+
+static void stop_pump(const char *source, const char *reason) {
+    if (!g_irr.pump_on) return;
+    g_irr.pump_on = 0;
+    g_irr.pump_source = PUMP_SRC_NONE;
+    log_dev(source, "PUMP_OFF", reason);
+}
+
+// Tu dong chi chay khi bat nguon, AUTO_ENABLED=ON va het override (file 031 muc 11.3)
+static int auto_allowed(time_t now) {
+    return g_irr.power_on && g_irr.config.auto_enabled && now >= g_irr.manual_override_until;
+}
+
 int irrigation_init(void) {
     pthread_mutex_lock(&irr_mutex);
     
@@ -18,6 +49,7 @@ int irrigation_init(void) {
     g_irr.pump_on = 0;
     g_irr.sensor_data_valid = 0;
     g_irr.pump_start_time = 0;
+    g_irr.pump_source = PUMP_SRC_NONE;
     g_irr.manual_override_until = 0;
     snapshot_tracker_init(&g_irr.sample);
 
@@ -36,8 +68,7 @@ int irrigation_set_power(int enabled) {
     pthread_mutex_lock(&irr_mutex);
     g_irr.power_on = enabled;
     if (!enabled) {
-        g_irr.pump_on = 0; // Tắt nguồn thì tắt bơm
-        log_dev("COMMAND", "PUMP_OFF", "POWER_OFF");
+        stop_pump("COMMAND", "POWER_OFF"); // Tắt nguồn thì tắt bơm
     }
     pthread_mutex_unlock(&irr_mutex);
     return 0;
@@ -127,16 +158,13 @@ int irrigation_manual(const char *action) {
         ret = -4; // INVALID_STATE: Thiết bị đang tắt
     } 
     else if (strcmp(action, MANUAL_ACT_PUMP_ON) == 0) {
-        g_irr.pump_on = 1;
-        g_irr.pump_start_time = now;
+        start_watering(PUMP_SRC_MANUAL, now, "SUCCESS");
         g_irr.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-        log_dev("MANUAL", "PUMP_ON", "SUCCESS");
-    } 
+    }
     else if (strcmp(action, MANUAL_ACT_PUMP_OFF) == 0) {
-        g_irr.pump_on = 0;
+        stop_pump("MANUAL", "SUCCESS");
         g_irr.manual_override_until = now + MANUAL_OVERRIDE_SEC;
-        log_dev("MANUAL", "PUMP_OFF", "SUCCESS");
-    } 
+    }
     else {
         ret = -2; // Không hỗ trợ action này
     }
@@ -157,6 +185,17 @@ int irrigation_apply_snapshot(const SensorSnapshot *sample) {
         g_irr.current_humidity = sample->humidity;
         g_irr.sensor_data_valid = 1;
         log_dev("RELAY", "SAMPLE_ACCEPTED", sample->sample_id);
+
+        // Moi mau chi xet nguong mot lan, ngay khi nhan (file 031 muc 5.4, 5.5).
+        // Mau den luc tat nguon, AUTO_ENABLED=OFF hoac dang override thi bo qua.
+        if (auto_allowed(now)) {
+            if (sample->humidity < g_irr.config.hmin) {
+                start_watering(PUMP_SRC_AUTO, now, "HUMIDITY_LOW");
+            } else if (sample->humidity >= g_irr.config.hmax) {
+                stop_pump("AUTO", "HUMIDITY_HIGH");
+            }
+            // Giua hai nguong: giu trang thai bom
+        }
         rc = 0;
     } else if (rc == SNAPSHOT_DUPLICATE) {
         rc = 0; // ACK nhung khong gia han, khong kich hoat lai
@@ -190,43 +229,11 @@ int irrigation_update(void) {
     time_t now = logic_mono_now();
     pthread_mutex_lock(&irr_mutex);
 
-    // 1. Kiểm tra tự động tắt bơm sau khi hết thời gian tưới
-    if (g_irr.pump_on && g_irr.pump_start_time > 0) {
-        if (now - g_irr.pump_start_time >= g_irr.config.water_duration_sec) {
-            g_irr.pump_on = 0;
-            g_irr.pump_start_time = 0;
-            log_dev("TIMER", "PUMP_OFF", "AUTO_TIMEOUT");
-        }
-    }
-
-    // 2. Logic tự động (chỉ chạy khi nguồn bật, auto bật, và không bị manual override)
-    if (g_irr.power_on && g_irr.config.auto_enabled && now >= g_irr.manual_override_until) {
-        
-        // Kiểm tra dữ liệu cảm biến có còn "tươi" không (không quá 660 giây)
-        if (g_irr.sensor_data_valid && snapshot_is_fresh(&g_irr.sample, now)) {
-            
-            // Nếu độ ẩm dưới HMIN -> Bật bơm
-            if (g_irr.current_humidity < g_irr.config.hmin) {
-                if (!g_irr.pump_on) {
-                    g_irr.pump_on = 1;
-                    g_irr.pump_start_time = now;
-                    log_dev("AUTO", "PUMP_ON", "HUMIDITY_LOW");
-                }
-            }
-            // Nếu độ ẩm đạt HMAX -> Tắt bơm
-            else if (g_irr.current_humidity >= g_irr.config.hmax) {
-                if (g_irr.pump_on) {
-                    g_irr.pump_on = 0;
-                    g_irr.pump_start_time = 0;
-                    log_dev("AUTO", "PUMP_OFF", "HUMIDITY_HIGH");
-                }
-            }
-        } else {
-            // Dữ liệu cảm biến quá cũ hoặc chưa có -> Tắt bơm an toàn (nếu đang bật do auto)
-            if (g_irr.pump_on && g_irr.pump_start_time == 0) { 
-                // (Lưu ý: pump_start_time == 0 tức là bơm đang bật không phải do hẹn giờ)
-            }
-        }
+    // Bom bat bang bat ky cach nao deu tu tat sau WATER_DURATION_SEC (file 031 muc 5.6).
+    // Nguong khong duoc xet lai o day: moi mau chi xet mot lan trong apply_snapshot,
+    // neu khong mot mau do am thap se bat lai bom ngay sau khi timer tat.
+    if (g_irr.pump_on && now - g_irr.pump_start_time >= g_irr.config.water_duration_sec) {
+        stop_pump("TIMER", "DURATION_ELAPSED");
     }
 
     pthread_mutex_unlock(&irr_mutex);
