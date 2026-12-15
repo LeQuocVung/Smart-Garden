@@ -5,6 +5,10 @@
 #include "protocol.h"
 #include "sensor_snapshot.h"
 
+// Gioi han tren cua C va V de m = C * V nam trong mien mo phong
+#define MAX_CONCENTRATION_G_PER_L 1000.0
+#define MAX_VOLUME_L 1000.0
+
 typedef struct {
     double nmin;
     double pmin;
@@ -15,20 +19,17 @@ typedef struct {
 } FertilizerConfig;
 
 typedef struct {
-    int power_on;
     int fertilizing;
     
     double current_n;
     double current_p;
     double current_k;
     int sensor_data_valid;
-    time_t last_sensor_update;
     
     time_t fertilize_start_time;  // Thời điểm bắt đầu bón
     time_t cooldown_until;        // Thời điểm hết cooldown
-    time_t manual_override_until; // Thời gian đè lệnh tay
     
-    char last_sample_id[54];      // Chống lặp mẫu
+    SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
     
     FertilizerConfig config;
 } FertilizerDevice;
@@ -37,9 +38,10 @@ typedef struct {
 int fertilizer_init(void);
 int fertilizer_get_info(char *buffer, size_t capacity);
 int fertilizer_set_param(const char *key, const char *value);
-int fertilizer_manual(const char *action);
+int fertilizer_manual_fertilize(void);
 int fertilizer_apply_snapshot(const SensorSnapshot *sample);
 int fertilizer_update(void);
+int fertilizer_export_params(char *buffer, size_t capacity);
 int fertilizer_set_power(int enabled);
 
 #endif // FERTILIZER_H
