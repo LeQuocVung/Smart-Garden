@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+#include <time.h>
 
 static int copy_val(char *dst, size_t dst_size, const char *src, int isAllowEmpty){
     if(!dst || dst_size == 0 || !src) return -1;
@@ -23,6 +25,29 @@ static int parse_req_id(const char *src, uint32_t *out_id){
     unsigned long v = strtoul(src, &end, 10);
     if(errno != 0 || end == src || *end != '\0' || v < 2 || v > UINT32_MAX) return -1;
     *out_id = (uint32_t)v;
+    return 0;
+}
+
+static int parse_double_strict(const char *s, double *res){
+    if(!s || s[0] == '\0' || !res) return -1;
+    errno = 0;
+    char *end = NULL;
+    double val = strtod(s, &end);
+    if(errno != 0 || end == s || *end != '\0' || !isfinite(val)) return -1;
+    *res = val;
+    return 0;
+}
+
+static int parse_uint_strict(const char *s, unsigned int *res){
+    if(!s || s[0] == 0 || !res) return -1;
+    for(const char *p = s; *p != '\0'; p++){
+        if(*p < '0' || *p > '9') return -1;
+    }
+    errno = 0;
+    char *end = NULL;
+    unsigned long val = strtoul(s, &end, 10);
+    if(errno != 0 || end == s || *end != '\0' || val > UINT32_MAX) return -1;
+    *res = (unsigned int)val;
     return 0;
 }
 
@@ -129,3 +154,6 @@ ProtocolErrorCode parser_parse_discover(char *parts[], int count, char *app_id, 
     return PROTO_OK;
 }
 
+ProtocolErrorCode parser_parse_sensor_sample(DeviceType type, const char *value, SensorSnapshot *res){
+    
+}
