@@ -39,7 +39,7 @@ static int parse_double_strict(const char *s, double *res){
 }
 
 static int parse_uint_strict(const char *s, unsigned int *res){
-    if(!s || s[0] == 0 || !res) return -1;
+    if(!s || s[0] == '\0' || !res) return -1;
     for(const char *p = s; *p != '\0'; p++){
         if(*p < '0' || *p > '9') return -1;
     }
@@ -49,6 +49,10 @@ static int parse_uint_strict(const char *s, unsigned int *res){
     if(errno != 0 || end == s || *end != '\0' || val > UINT32_MAX) return -1;
     *res = (unsigned int)val;
     return 0;
+}
+
+static int in_snapshot_range(double v, double lo, double hi) {
+    return isfinite(v) && v >= lo && v <= hi;
 }
 
 ProtocolErrorCode parser_split(char *payload, char *parts[MAX_PARSER_PARTS], int *count){
@@ -154,6 +158,73 @@ ProtocolErrorCode parser_parse_discover(char *parts[], int count, char *app_id, 
     return PROTO_OK;
 }
 
-ProtocolErrorCode parser_parse_sensor_sample(DeviceType type, const char *value, SensorSnapshot *res){
-    
+ProtocolErrorCode parser_parse_sensor_sample(DeviceType type, const char *value, SensorSnapshot *res) {
+    if (!value || value[0] == '\0' || !res) return ERR_BAD_FORMAT;
+    int expected_tokens = 0;
+    if (type == DEVICE_IRRIGATION) {
+        expected_tokens = 4; 
+    } else if (type == DEVICE_FERTILIZER) {
+        expected_tokens = 6; 
+    } else {
+        return ERR_UNSUPPORTED_COMMAND;
+    }
+    char copy[MAX_VALUE_LEN];
+    size_t len = strlen(value);
+    if (len == 0 || len >= sizeof(copy)) return ERR_BAD_FORMAT;
+    memcpy(copy, value, len + 1);
+
+    char *tokens[8] = {NULL};
+    int token_count = 0;
+    char *p = copy;
+    tokens[token_count++] = p;
+    while (*p != '\0') {
+        if (*p == ',') {
+            if (token_count >= 8) return ERR_BAD_FORMAT;
+            *p = '\0';
+            tokens[token_count++] = p + 1;
+        }
+        p++;
+    }
+
+    if (token_count != expected_tokens) return ERR_BAD_FORMAT;
+
+    if (tokens[0][0] == '\0' || strlen(tokens[0]) >= MAX_DEVICE_ID_LEN) {
+        return ERR_BAD_FORMAT;
+    }
+
+    char boot_id[SAMPLE_ID_LEN];
+    unsigned long seq = 0;
+    if (snapshot_parse_sample_id(tokens[1], boot_id, sizeof(boot_id), &seq) != 0) return ERR_BAD_FORMAT;
+
+    unsigned int age_sec = 0;
+    if (parse_uint_strict(tokens[2], &age_sec) != 0) return ERR_BAD_FORMAT;
+    if (age_sec >= SENSOR_FRESH_SEC) return ERR_INVALID_ARGUMENT;
+
+    SensorSnapshot tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    snprintf(tmp.source_id, sizeof(tmp.source_id), "%s", tokens[0]);
+    snprintf(tmp.sample_id, sizeof(tmp.sample_id), "%s", tokens[1]);
+    tmp.age_sec = age_sec;
+    tmp.timestamp = time(NULL);
+    tmp.valid = 1;
+
+    if (type == DEVICE_IRRIGATION) {
+        double hum = 0.0;
+        if (parse_double_strict(tokens[3], &hum) != 0) return ERR_BAD_FORMAT;
+        if (!in_snapshot_range(hum, HUMIDITY_MIN_PCT, HUMIDITY_MAX_PCT)) return ERR_INVALID_ARGUMENT;
+        tmp.humidity = hum;
+    } else {
+        double n = 0.0, p_val = 0.0, k = 0.0;
+        if (parse_double_strict(tokens[3], &n) != 0 || parse_double_strict(tokens[4], &p_val) != 0 || parse_double_strict(tokens[5], &k) != 0) {
+            return ERR_BAD_FORMAT;
+        }
+        if (!in_snapshot_range(n, NPK_MIN_MG_KG, NPK_MAX_MG_KG) || !in_snapshot_range(p_val, NPK_MIN_MG_KG, NPK_MAX_MG_KG) || !in_snapshot_range(k, NPK_MIN_MG_KG, NPK_MAX_MG_KG)) {
+            return ERR_INVALID_ARGUMENT;
+        }
+        tmp.nitrogen = n;
+        tmp.phosphorus = p_val;
+        tmp.potassium = k;
+    }
+    *res = tmp;
+    return PROTO_OK;
 }
