@@ -3,11 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-<<<<<<< HEAD
 #include <math.h>
 #include <time.h>
-=======
->>>>>>> origin/Hoang1
 
 static int copy_val(char *dst, size_t dst_size, const char *src, int isAllowEmpty){
     if(!dst || dst_size == 0 || !src) return -1;
@@ -31,7 +28,6 @@ static int parse_req_id(const char *src, uint32_t *out_id){
     return 0;
 }
 
-<<<<<<< HEAD
 static int parse_double_strict(const char *s, double *res){
     if(!s || s[0] == '\0' || !res) return -1;
     errno = 0;
@@ -59,8 +55,6 @@ static int in_snapshot_range(double v, double lo, double hi) {
     return isfinite(v) && v >= lo && v <= hi;
 }
 
-=======
->>>>>>> origin/Hoang1
 ProtocolErrorCode parser_split(char *payload, char *parts[MAX_PARSER_PARTS], int *count){
     if(!payload || !parts || !count || payload[0] == '\0') return ERR_BAD_FORMAT;
     int cnt = 0;
