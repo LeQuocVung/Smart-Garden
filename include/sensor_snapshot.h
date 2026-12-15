@@ -2,6 +2,7 @@
 #define SENSOR_SNAPSHOT_H
 
 #include <time.h>
+<<<<<<< HEAD
 #include "protocol.h" // De dung MAX_DEVICE_ID_LEN
 
 #define SAMPLE_ID_LEN 54
@@ -9,6 +10,13 @@
 typedef struct {
     char source_id[MAX_DEVICE_ID_LEN];
     char sample_id[SAMPLE_ID_LEN];
+=======
+#include "protocol.h" // Để dùng MAX_DEVICE_ID_LEN
+
+typedef struct {
+    char source_id[MAX_DEVICE_ID_LEN];
+    char sample_id[54];
+>>>>>>> origin/Hoang1
     double humidity;
     double nitrogen;
     double phosphorus;
@@ -18,6 +26,7 @@ typedef struct {
     int valid;
 } SensorSnapshot;
 
+<<<<<<< HEAD
 // Mien gia tri dung chung (file 00 muc 3.7): do am %, N/P/K mg/kg
 #define HUMIDITY_MIN_PCT 0.0
 #define HUMIDITY_MAX_PCT 100.0
@@ -74,3 +83,6 @@ int snapshot_parse_sample_id(const char *sample_id, char *boot_id, size_t boot_c
                              unsigned long *sequence);
 
 #endif // SENSOR_SNAPSHOT_H
+=======
+#endif // SENSOR_SNAPSHOT_H
+>>>>>>> origin/Hoang1

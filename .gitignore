@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # File build
 *.o
 /test_app
@@ -8,3 +9,19 @@
 # Du lieu sinh ra khi chay
 /logs/*.log
 /data/
+=======
+*.o
+*.exe
+/garden_client
+/device_server
+/test/test_framing
+/test/test_parser
+/test_logic
+__pycache__/
+*.pyc
+/logs/
+/data/app_id.conf
+/data/gardens.dat
+/data/.app-id-*
+/data/.gardens-*
+>>>>>>> origin/Hoang1
