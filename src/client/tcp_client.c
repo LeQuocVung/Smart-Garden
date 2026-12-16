@@ -359,27 +359,6 @@ ClientStatus client_try_request(ClientSession *session, const ClientCommand *com
     return status;
 }
 
-/* Hold the session across N/P/K so a CLI request or reconnect cannot split a sample. */
-int client_try_updates(ClientSession *session, const ClientCommand *commands, size_t count)
-{
-    if (pthread_mutex_trylock(&session->mutex) != 0) {
-        return 0;
-    }
-    struct timespec deadline;
-    int ok = clock_gettime(CLOCK_MONOTONIC, &deadline) == 0;
-    if (ok) {
-        deadline.tv_sec += IO_TIMEOUT_SEC;
-    }
-    for (size_t i = 0; ok && i < count; ++i) {
-        ClientReply reply;
-        ok = remaining_ms(&deadline) > 0 &&
-             send_request(session, &commands[i], &reply) == CLIENT_OK &&
-             reply.type == CLIENT_REPLY_OK;
-    }
-    pthread_mutex_unlock(&session->mutex);
-    return ok;
-}
-
 ClientStatus client_keepalive(ClientSession *session)
 {
     ClientStatus status = CLIENT_OK;

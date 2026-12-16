@@ -3,72 +3,83 @@
 #include "sensor_snapshot.h"
 #include "command_handler.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-static int sample_number(const char *data, const char *key, double *number)
+static int sample_number(const char *data, const char *key, double *number, double maximum)
 {
     char value[64];
     return info_value(data, key, value, sizeof value) && client_number(value, number) &&
-           *number >= 0;
+           *number >= 0 && *number <= maximum;
 }
 
-/* Sensors report LAST_UPDATE as Unix seconds or HH:MM:SS. Compare it as sent. */
-static int valid_last_update(const char *stamp)
-{
-    size_t digits = strspn(stamp, "0123456789");
-    if (digits && stamp[digits] == '\0') {
-        return 1;
-    }
-    return strlen(stamp) == 8 && digits == 2 && stamp[2] == ':' && stamp[5] == ':' &&
-           strspn(stamp + 3, "0123456789") == 2 && strspn(stamp + 6, "0123456789") == 2 &&
-           strcmp(stamp, "24:00:00") < 0 && stamp[3] < '6' && stamp[6] < '6';
-}
-
-static int read_sample(ClientSession *session, SensorSnapshot *sample,
-                       char *last_update, size_t capacity)
+static int read_sample(ClientSession *session, SensorSnapshot *sample, struct timespec *received)
 {
     const ClientCommand info = {.type = CLIENT_GET_INFO};
     ClientReply reply;
-    if (client_try_request(session, &info, &reply) != CLIENT_OK || reply.type != CLIENT_REPLY_INFO) {
+    if (client_try_request(session, &info, &reply) != CLIENT_OK || reply.type != CLIENT_REPLY_INFO ||
+        clock_gettime(CLOCK_MONOTONIC, received) != 0) {
         return 0;
     }
-    return info_value(reply.data, INFO_KEY_LAST_UPDATE, last_update, capacity) &&
-           valid_last_update(last_update) &&
-           sample_number(reply.data, INFO_KEY_HUMIDITY, &sample->humidity) && sample->humidity <= 100 &&
-           sample_number(reply.data, INFO_KEY_N, &sample->nitrogen) &&
-           sample_number(reply.data, INFO_KEY_P, &sample->phosphorus) &&
-           sample_number(reply.data, INFO_KEY_K, &sample->potassium);
+
+    char valid[4], age[16], boot_id[SAMPLE_ID_LEN];
+    unsigned long sequence;
+    if (!info_value(reply.data, "SENSOR_DATA_VALID", valid, sizeof valid) || strcmp(valid, "YES") != 0 ||
+        !info_value(reply.data, "SAMPLE_ID", sample->sample_id, sizeof sample->sample_id) ||
+        snapshot_parse_sample_id(sample->sample_id, boot_id, sizeof boot_id, &sequence) != 0 ||
+        !info_value(reply.data, "SAMPLE_AGE_SEC", age, sizeof age) || age[0] == '\0' ||
+        strspn(age, "0123456789") != strlen(age)) {
+        return 0;
+    }
+    unsigned long seconds = strtoul(age, NULL, 10);
+    if (seconds >= SENSOR_FRESH_SEC) {
+        return 0;
+    }
+    sample->age_sec = (unsigned int)seconds;
+    return sample_number(reply.data, INFO_KEY_HUMIDITY, &sample->humidity, HUMIDITY_MAX_PCT) &&
+           sample_number(reply.data, INFO_KEY_N, &sample->nitrogen, NPK_MAX_MG_KG) &&
+           sample_number(reply.data, INFO_KEY_P, &sample->phosphorus, NPK_MAX_MG_KG) &&
+           sample_number(reply.data, INFO_KEY_K, &sample->potassium, NPK_MAX_MG_KG);
 }
 
-static void deliver(DeviceManager *manager, const DeviceRecord *device, const char *source,
-                    const char *last_update, const SensorSnapshot *sample)
+static void deliver(DeviceManager *manager, const DeviceRecord *device, const SensorSnapshot *sample,
+                    const struct timespec *received)
 {
     if (device->type != DEVICE_IRRIGATION && device->type != DEVICE_FERTILIZER) {
         return;
     }
     ClientSession *session = device_manager_session(manager, device->device_id, 0);
-    if (!session || device_manager_sample_acked(manager, device->device_id, source, last_update)) {
+    if (!session || device_manager_sample_acked(manager, device->device_id, sample->source_id, sample->sample_id)) {
         return;
     }
-    const char *keys[] = {PARAM_SENSOR_N, PARAM_SENSOR_P, PARAM_SENSOR_K};
-    double readings[] = {sample->nitrogen, sample->phosphorus, sample->potassium};
-    size_t count = 3;
+
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+        return;
+    }
+    time_t age = sample->age_sec + (now.tv_sec - received->tv_sec) - (now.tv_nsec < received->tv_nsec);
+    if (age < 0 || age >= SENSOR_FRESH_SEC) {
+        return;
+    }
+
+    char value[MAX_VALUE_LEN];
+    int n;
     if (device->type == DEVICE_IRRIGATION) {
-        keys[0] = PARAM_SENSOR_HUMIDITY;
-        readings[0] = sample->humidity;
-        count = 1;
+        n = snprintf(value, sizeof value, "%s,%s,%u,%g",
+                     sample->source_id, sample->sample_id, (unsigned int)age, sample->humidity);
+    } else {
+        n = snprintf(value, sizeof value, "%s,%s,%u,%g,%g,%g", sample->source_id,
+                     sample->sample_id, (unsigned int)age, sample->nitrogen, sample->phosphorus, sample->potassium);
     }
-    ClientCommand commands[3];
-    char values[3][32];
-    for (size_t i = 0; i < count; ++i) {
-        int n = snprintf(values[i], sizeof values[i], "%.17g", readings[i]);
-        if (n < 0 || (size_t)n >= sizeof values[i]) {
-            return;
-        }
-        commands[i] = (ClientCommand){CLIENT_SET_PARAM, keys[i], values[i]};
+    if (n < 0 || (size_t)n >= sizeof value) {
+        return;
     }
-    if (client_try_updates(session, commands, count)) {
-        device_manager_ack_sample(manager, device->device_id, source, last_update);
+
+    const ClientCommand command = {CLIENT_SET_PARAM, PARAM_SENSOR_SAMPLE, value};
+    ClientReply reply;
+    if (client_try_request(session, &command, &reply) == CLIENT_OK && reply.type == CLIENT_REPLY_OK &&
+        strcmp(reply.data, "SAMPLE_ACCEPTED") == 0) {
+        device_manager_ack_sample(manager, device->device_id, sample->source_id, sample->sample_id);
     }
 }
 
@@ -86,16 +97,17 @@ static void poll_garden(SensorRelay *relay, const Garden *garden)
     }
     ClientSession *session = device_manager_session(relay->devices, source->device_id, 0);
     unsigned long source_generation = session ? client_generation(session) : 0;
-    char last_update[32];
     SensorSnapshot sample = {0};
-    if (!source_generation || !read_sample(session, &sample, last_update, sizeof last_update)) {
+    struct timespec received;
+    if (!source_generation || !read_sample(session, &sample, &received)) {
         return;
     }
+    strcpy(sample.source_id, source->device_id);
     for (size_t i = 0; i < garden->device_count && !atomic_load(&relay->stop); ++i) {
         if (client_generation(session) != source_generation) {
             break;
         }
-        deliver(relay->devices, &garden->devices[i], source->device_id, last_update, &sample);
+        deliver(relay->devices, &garden->devices[i], &sample, &received);
     }
 }
 

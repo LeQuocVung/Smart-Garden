@@ -1,0 +1,36 @@
+# Smart Garden
+
+Smart Garden mô phỏng vườn gồm cảm biến, thiết bị tưới, thiết bị bón phân và đèn. `device_simulator` chạy một thiết bị mỗi tiến trình. `garden_client` quản lý vườn, tìm thiết bị qua UDP và điều khiển qua TCP.
+
+## Build trên Linux
+
+Cần GCC, Make và Python 3 (cho bộ test Controller). Chạy `make` ở thư mục gốc để build cả hai chương trình.
+
+```sh
+make
+```
+
+## Chạy thử
+
+Ở terminal thứ nhất, khởi động một cảm biến mẫu.
+
+```sh
+./device_simulator SENSOR DEV-S01 41001 Soil-Sensor 123456
+```
+
+Ở terminal thứ hai, chạy Controller. Tạo hoặc chọn vườn, quét thiết bị, thêm `DEV-S01` vào vườn rồi đăng nhập bằng mật khẩu mẫu `123456`.
+
+```sh
+./garden_client
+```
+
+Tham số mẫu của các loại thiết bị nằm trong [`config/`](config/). Khi thử chế độ tự động, đặt `SENSOR_SOURCE_ID` trong cấu hình khởi động của máy tưới và máy bón phân bằng ID cảm biến cùng vườn. Xem [kịch bản demo](docs/demo/demo.md) để thử các luồng điều khiển và cấu hình.
+
+## Kiểm thử
+
+```sh
+make test
+python3 test/test_controller.py -v
+```
+
+`make test` chạy bộ test Device Logic. Bộ test Controller dùng `garden_client` đã build và các thiết bị giả lập riêng, nên hãy dừng demo đang dùng cổng UDP 37020 trước khi chạy.

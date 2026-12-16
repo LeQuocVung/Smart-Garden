@@ -59,7 +59,6 @@ ClientStatus client_send_request(ClientSession *session, const ClientCommand *co
 ClientStatus client_keepalive(ClientSession *session);
 ClientStatus client_try_request(ClientSession *session, const ClientCommand *command,
                                 ClientReply *reply);
-int client_try_updates(ClientSession *session, const ClientCommand *commands, size_t count);
 int client_is_connected(ClientSession *session);
 unsigned long client_generation(ClientSession *session);
 void disconnect_device(ClientSession *session);

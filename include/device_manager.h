@@ -21,8 +21,8 @@ void device_manager_keepalive(DeviceManager *manager, const atomic_bool *stop);
 
 /* Relay bookkeeping is owned by the single relay worker. */
 int device_manager_sample_acked(DeviceManager *manager, const char *device_id,
-                                const char *source_id, const char *last_update);
+                                const char *source_id, const char *sample_id);
 void device_manager_ack_sample(DeviceManager *manager, const char *device_id, const char *source_id,
-                               const char *last_update);
+                               const char *sample_id);
 
 #endif

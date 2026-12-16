@@ -1,4 +1,5 @@
 #include "device_manager.h"
+#include "sensor_snapshot.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -8,7 +9,7 @@ struct DeviceConnection {
     ClientSession session;
     struct DeviceConnection *next;
     char ack_source[MAX_DEVICE_ID_LEN];
-    char ack_sample[32];
+    char ack_sample[SAMPLE_ID_LEN];
 };
 
 int device_manager_init(DeviceManager *manager)
@@ -82,21 +83,21 @@ void device_manager_keepalive(DeviceManager *manager, const atomic_bool *stop)
 }
 
 int device_manager_sample_acked(DeviceManager *manager, const char *device_id,
-                                const char *source_id, const char *last_update)
+                                const char *source_id, const char *sample_id)
 {
     DeviceConnection *connection = find_connection(manager, device_id, 0);
     return connection != NULL &&
            strcmp(connection->ack_source, source_id) == 0 &&
-           strcmp(connection->ack_sample, last_update) == 0;
+           strcmp(connection->ack_sample, sample_id) == 0;
 }
 
 void device_manager_ack_sample(DeviceManager *manager, const char *device_id, const char *source_id,
-                               const char *last_update)
+                               const char *sample_id)
 {
     DeviceConnection *connection = find_connection(manager, device_id, 0);
     if (connection != NULL && strlen(source_id) < sizeof connection->ack_source &&
-        strlen(last_update) < sizeof connection->ack_sample) {
+        strlen(sample_id) < sizeof connection->ack_sample) {
         strcpy(connection->ack_source, source_id);
-        strcpy(connection->ack_sample, last_update);
+        strcpy(connection->ack_sample, sample_id);
     }
 }
