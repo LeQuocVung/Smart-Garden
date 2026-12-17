@@ -54,6 +54,7 @@ Các hàm `monotonic_now` và `generate_hex_token` là hàm nội bộ (`static`
 | `auth_change_password` | `0` | Đổi mật khẩu thành công và đã thu hồi phiên hiện tại |
 | | `-1` | Tham số sai/rỗng, mật khẩu mới dài `>= MAX_PASSWORD_LEN`, hoặc sai `old_password` |
 | | `-2` | Phiên không tồn tại, sai `client_fd` hoặc sai `token` |
+| | `-3` | Lưu mật khẩu mới thất bại; giữ nguyên mật khẩu và phiên cũ |
 | `auth_is_session_expired` | `1` / `0` | Đã quá hạn nhàn rỗi (`elapsed >= idle_timeout_sec`) / Chưa quá hạn (hoặc tham số sai, không có phiên) |
 
 ---
@@ -79,7 +80,8 @@ Các hàm `monotonic_now` và `generate_hex_token` là hàm nội bộ (`static`
 
 1. Kiểm tra định dạng cơ bản (`old_password`, `new_password` không rỗng và `strlen(new_password) < MAX_PASSWORD_LEN`).
 2. Khóa mutex và xác thực phiên + `token` trước (`-2` nếu sai), sau đó mới kiểm tra `old_password` (`-1` nếu sai).
-3. Ghi đè `manager->password` bằng `new_password`, **xóa trắng toàn bộ `deviceSession`** (`active = 0`, `client_fd = -1`), buộc client phải xác thực lại từ đầu nếu muốn tiếp tục thao tác.
+3. Nếu đã đặt hàm lưu bằng `auth_set_password_saver()`, gọi hàm đó trước; lưu thất bại thì trả `-3`, không đổi gì.
+4. Ghi đè `manager->password` bằng `new_password`, **xóa trắng toàn bộ `deviceSession`** (`active = 0`, `client_fd = -1`), buộc client phải xác thực lại từ đầu nếu muốn tiếp tục thao tác.
 
 ---
 
@@ -157,5 +159,5 @@ Module đã được kiểm thử đơn vị (unit test) với các tình huốn
 ## 7. Giới hạn hiện tại
 
 - **Chỉ hỗ trợ một phiên duy nhất trên toàn bộ `AuthManager`.** Thiết kế này phù hợp với kiến trúc mỗi tiến trình thiết bị chỉ cho phép một App điều khiển tại một thời điểm; nếu mở rộng sang quản lý nhiều thiết bị trong một tiến trình sẽ cần chuyển `deviceSession` thành mảng hoặc bảng băm.
-- **Mật khẩu chỉ lưu trong bộ nhớ (RAM).** Khi khởi động lại tiến trình thiết bị, mật khẩu sẽ quay về giá trị `initial_password` truyền vào `auth_manager_create()`; việc lưu bền vững xuống file cấu hình (nếu có) do tầng trên đảm nhiệm.
+- **`AuthManager` không tự ghi file.** `device_server` đặt hàm lưu qua `auth_set_password_saver()` để ghi mật khẩu mới vào `data/devices/<device_id>/password.conf` (quyền `0600`, dạng văn bản thường) và ưu tiên đọc file này khi khởi động. Không đặt hàm lưu thì mật khẩu chỉ nằm trong bộ nhớ.
 - **Không kiểm tra độ dài tối đa của `device_id`, `device_type_str`, `device_name` trong `auth_handle_hello`.** Nếu các chuỗi này quá dài kết hợp với `response_size` nhỏ, `snprintf` sẽ tự động cắt cụt chuỗi `AUTH_OK` đầu ra.

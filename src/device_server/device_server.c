@@ -1,4 +1,5 @@
 #include "../../include/device_server.h"
+#include "../../include/password_store.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -22,6 +23,7 @@ typedef struct {
     DeviceConfig cfg;
     char type_str[MAX_KEY_LEN];
     char password[MAX_PASSWORD_LEN];
+    char password_path[128];
     uint16_t tcp_port;
     int listen_fd;
 
@@ -121,6 +123,25 @@ static void read_server_fields_from_conf(DeviceServer *srv) {
     snprintf(srv->password, sizeof(srv->password), "%s", DEFAULT_DEVICE_PASSWORD);
     apply_kv_file(srv, srv->cfg.config_path);
     apply_kv_file(srv, srv->cfg.runtime_path);
+}
+
+/* Password da doi (data/devices/<id>/password.conf) uu tien hon file khoi dong */
+static void load_changed_password(DeviceServer *srv) {
+    if (password_store_path(srv->cfg.device_id, srv->password_path, sizeof(srv->password_path)) != 0) {
+        srv->password_path[0] = '\0';
+        return;
+    }
+    int rc = password_store_load(srv->password_path, srv->password, sizeof(srv->password));
+    if (rc == PASSWORD_LOAD_OK) {
+        log_event(srv->cfg.device_id, "AUTH", "PASSWORD_LOADED", srv->password_path);
+    } else if (rc == PASSWORD_LOAD_ERROR) {
+        log_event(srv->cfg.device_id, "AUTH", "PASSWORD_LOAD_FAILED", srv->password_path);
+    }
+}
+
+static int save_changed_password(const char *new_password, void *userdata) {
+    const DeviceServer *srv = (const DeviceServer *)userdata;
+    return password_store_save(srv->password_path, new_password);
 }
 
 static int is_stopping(DeviceServer *srv) {
@@ -310,6 +331,7 @@ int device_server_start_with_config(const DeviceConfig *init_cfg) {
         return -1;
     }
 
+    load_changed_password(srv);
     srv->auth = auth_manager_create(srv->password);
     if (!srv->auth) {
         device_logic_cleanup();
@@ -317,6 +339,8 @@ int device_server_start_with_config(const DeviceConfig *init_cfg) {
         free(srv);
         return -1;
     }
+
+    auth_set_password_saver(srv->auth, save_changed_password, srv);
 
     srv->listen_fd = bind_listen_tcp(srv->tcp_port);
     if (srv->listen_fd < 0) {

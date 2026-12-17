@@ -276,10 +276,49 @@ static void test_advanced_fd_reuse_and_multithread(void) {
     auth_manager_destroy(mgr);
 }
 
+typedef struct {
+    int rc;
+    int calls;
+    char saved[MAX_PASSWORD_LEN];
+} SaverCtx;
+
+static int fake_saver(const char *new_password, void *userdata) {
+    SaverCtx *ctx = userdata;
+    ctx->calls++;
+    if (ctx->rc == 0) snprintf(ctx->saved, sizeof(ctx->saved), "%s", new_password);
+    return ctx->rc;
+}
+
+static void test_password_saver(void) {
+    char resp[256], tok[MAX_TOKEN_LEN];
+    SaverCtx ctx = {.rc = -1};
+    AuthManager *mgr = auth_manager_create("oldpass");
+    assert(mgr != NULL);
+    auth_set_password_saver(NULL, fake_saver, &ctx);
+    auth_set_password_saver(mgr, fake_saver, &ctx);
+    assert(auth_handle_hello(mgr, 5, "APP", "oldpass", "D1", "LIGHT", "N", resp, sizeof(resp)) == 0);
+    extract_token_from_auth_ok(resp, tok, sizeof(tok));
+
+    /* Password cu sai: khong ghi gi */
+    assert(auth_change_password(mgr, 5, tok, "wrong", "newpass") == -1 && ctx.calls == 0);
+    /* Luu that bai: giu password va phien cu */
+    assert(auth_change_password(mgr, 5, tok, "oldpass", "newpass") == -3 && ctx.calls == 1);
+    assert(auth_validate_token(mgr, 5, tok) == 0);
+    /* Luu duoc: doi password, thu hoi phien */
+    ctx.rc = 0;
+    assert(auth_change_password(mgr, 5, tok, "oldpass", "newpass") == 0);
+    assert(strcmp(ctx.saved, "newpass") == 0);
+    assert(auth_validate_token(mgr, 5, tok) == -1);
+    assert(auth_handle_hello(mgr, 6, "APP", "oldpass", "D1", "LIGHT", "N", resp, sizeof(resp)) == -1);
+    assert(auth_handle_hello(mgr, 6, "APP", "newpass", "D1", "LIGHT", "N", resp, sizeof(resp)) == 0);
+    auth_manager_destroy(mgr);
+}
+
 int main(void) {
     test_create_and_destroy_boundaries();
     test_hello_empty_args_busy_and_token_validation();
     test_revoke_and_change_password();
+    test_password_saver();
     test_session_expiration_and_touch_refresh();
     test_advanced_fd_reuse_and_multithread();
     printf("All auth tests passed!\n");

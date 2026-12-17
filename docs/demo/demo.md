@@ -30,7 +30,7 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
 
 ### 0.2. Cách nhập mật khẩu và xác thực (`HELLO` & `CHANGE_PASSWORD`)
 
-1. **Mật khẩu mặc định:** Mỗi tiến trình `device_simulator` khởi tạo với mật khẩu mặc định **`123456`** (trừ khi truyền mật khẩu riêng qua tham số khởi động hoặc file `.conf`).
+1. **Mật khẩu mặc định:** Mỗi tiến trình `device_simulator` khởi tạo với mật khẩu mặc định **`123456`** (trừ khi truyền mật khẩu riêng qua tham số khởi động hoặc file `.conf`). Nếu thiết bị đã từng đổi mật khẩu, mật khẩu lưu trong `data/devices/<device_id>/password.conf` được ưu tiên hơn cả hai cách trên.
 2. **Thao tác đăng nhập (`Log in`):**
    * Tại menu chính của `garden_client`, chọn `5. Manage garden device` $\rightarrow$ chọn số thứ tự thiết bị (trạng thái ban đầu là `offline`).
    * Chọn **`1. Log in`** và nhập mật khẩu tại dòng nhắc `Password:`.
@@ -39,6 +39,7 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
 3. **Thao tác đổi mật khẩu (`CHANGE_PASSWORD`):**
    * Khi thiết bị đang `connected`, chọn chức năng đổi mật khẩu, nhập **mật khẩu cũ**, **mật khẩu mới** và nhập lại mật khẩu mới để xác nhận.
    * Server kiểm tra mật khẩu cũ, cập nhật mật khẩu mới, **thu hồi ngay token hiện tại** và đóng phiên TCP (client đưa thiết bị về `offline`). Lần kết nối tiếp theo bắt buộc phải đăng nhập bằng **mật khẩu mới**.
+   * Mật khẩu mới được lưu vào file riêng của thiết bị nên vẫn còn hiệu lực sau khi khởi động lại. Muốn trở về mật khẩu ban đầu, dừng thiết bị rồi xóa file `password.conf` đó.
 
 ---
 
@@ -48,9 +49,10 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
    ```bash
    make
    ```
-2. Dừng mọi tiến trình thiết bị cũ nếu còn chạy và đảm bảo thư mục `logs/` tồn tại:
+2. Dừng mọi tiến trình thiết bị cũ nếu còn chạy, xóa tham số và mật khẩu đã lưu của lần demo trước, đảm bảo thư mục `logs/` tồn tại:
    ```bash
    pkill -f device_simulator || true
+   rm -rf data/devices
    mkdir -p logs
    ```
 3. Mở `./garden_client`: nếu vẫn còn các khu vườn lưu từ lần chạy trước, chọn `2. Select garden` $\rightarrow$ `8. Delete garden` để xóa sạch trước khi chạy Kịch bản 1 (tránh gặp thông báo `Garden update: File exists` khi thêm lại thiết bị).
@@ -102,6 +104,12 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
    cat logs/DEV-S01.log
    ```
    * **Kết quả mong đợi:** Ghi đầy đủ sự kiện khởi động, xác thực thất bại/thành công, đổi tham số, đổi mật khẩu (không lưu mật khẩu thô hay token). Dừng Terminal 1 (`Ctrl+C`).
+10. **Mật khẩu mới còn hiệu lực sau khi khởi động lại:** chạy lại đúng lệnh ở Bước 1, mở `./garden_client`, chọn vườn (`2`), vào `5` $\rightarrow$ `DEV-S01` và `Log in`:
+    * **Kết quả mong đợi:** `123456` bị từ chối, `654321` đăng nhập thành công.
+11. Thoát client, dừng Terminal 1 và xóa mật khẩu đã lưu để các kịch bản sau dùng lại `123456`:
+    ```bash
+    rm -rf data/devices
+    ```
 
 ---
 

@@ -14,6 +14,8 @@ struct AuthManager{
     pthread_mutex_t lock;
     char password[MAX_PASSWORD_LEN];
     DeviceSession deviceSession;
+    AuthPasswordSaveFn save_password;
+    void *save_userdata;
 };
 
 static void monotonic_now(struct timespec *ts){
@@ -64,6 +66,14 @@ AuthManager *auth_manager_create(const char *initial_password){
     manager->deviceSession.active = 0;
     manager->deviceSession.client_fd = -1;
     return manager;
+}
+
+void auth_set_password_saver(AuthManager *manager, AuthPasswordSaveFn save, void *userdata){
+    if(!manager) return;
+    pthread_mutex_lock(&manager->lock);
+    manager->save_password = save;
+    manager->save_userdata = userdata;
+    pthread_mutex_unlock(&manager->lock);
 }
 
 void auth_manager_destroy(AuthManager *manager){
@@ -172,6 +182,10 @@ int auth_change_password(AuthManager *manager, int client_fd, const char *token,
     if(strcmp(old_password, manager->password) != 0){
         pthread_mutex_unlock(&manager->lock);
         return -1;
+    }
+    if(manager->save_password && manager->save_password(new_password, manager->save_userdata) != 0){
+        pthread_mutex_unlock(&manager->lock);
+        return -3;
     }
     memcpy(manager->password, new_password, strlen(new_password) + 1);
     memset(&manager->deviceSession, 0 , sizeof(manager->deviceSession));

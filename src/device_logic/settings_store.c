@@ -12,8 +12,7 @@ int settings_default_path(const char *device_id, char *out, size_t cap) {
     return (n < 0 || (size_t)n >= cap) ? -1 : 0;
 }
 
-// Tao cac thu muc cha cua path (giong mkdir -p)
-static int make_parent_dirs(const char *path) {
+int settings_make_parent_dirs(const char *path) {
     char dir[512];
     if (strlen(path) >= sizeof(dir)) return -1;
     strcpy(dir, path);
@@ -32,7 +31,7 @@ static int make_parent_dirs(const char *path) {
 
 int settings_save(const char *path, const char *content) {
     if (!path || path[0] == '\0' || !content) return -1;
-    if (make_parent_dirs(path) != 0) return -1;
+    if (settings_make_parent_dirs(path) != 0) return -1;
 
     char tmp[512];
     int n = snprintf(tmp, sizeof(tmp), "%s.tmp", path);
