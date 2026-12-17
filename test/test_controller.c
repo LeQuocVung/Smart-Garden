@@ -489,7 +489,7 @@ static void login_with(int index, const char *password)
 {
     char number[12];
     snprintf(number, sizeof number, "%d", index);
-    enter("5", number, "L", password);
+    enter("5", number, "1", password);
 }
 
 static void login(int index) { login_with(index, "demo"); }
@@ -542,8 +542,8 @@ static void test_auth_commands_password_and_relogin(void)
     Device *dev = add_device("L1", "LIGHT");
     start();
     login_with(1, "wrong");
-    enter("L", "demo", "I", "N", "F", "M", "1", "C", "1", "35");
-    enter("P", "demo", "changed", "changed", "L", "demo", "L", "changed", "I", "0");
+    enter("1", "demo", "2", "3", "4", "7", "1", "5", "1", "35");
+    enter("6", "demo", "changed", "changed", "1", "demo", "1", "changed", "2", "0");
     const char *output = finish();
     CHECK(count_text(output, "Login rejected") == 2);
     CHECK(strstr(output, "PASSWORD_CHANGED"));
@@ -582,7 +582,7 @@ static void test_oversized_frame_is_protocol_error(void)
     add_device("L1", "LIGHT")->oversized_reply = 1;
     start();
     login(1);
-    enter("I", "0");
+    enter("2", "0");
     const char *output = finish();
     CHECK(strstr(output, "Invalid protocol response"));
     CHECK(!strstr(output, "Request timed out"));
@@ -604,7 +604,7 @@ static void test_wrong_request_id(void)
     add_device("L1", "LIGHT")->alter_id = 1;
     start();
     login(1);
-    enter("I", "0");
+    enter("2", "0");
     CHECK(strstr(finish(), "Invalid protocol response"));
 }
 
@@ -614,7 +614,7 @@ static void test_unanswered_request_times_out(void)
     start();
     login(1);
     double began = now_sec();
-    enter("I", "0");
+    enter("2", "0");
     CHECK(strstr(finish(), "Request timed out"));
     CHECK(now_sec() - began > 4.5 && now_sec() - began < 9);
 }
@@ -628,10 +628,10 @@ static void test_keepalive_and_cli_share_session(void)
     pause_ms(42000);
     CHECK(seen(&dev->command_count) >= 3);
     for (int i = 0; i < 30; ++i) {
-        enter("I");
+        enter("2");
     }
     WAIT_FOR(seen(&dev->command_count) >= 31);
-    enter("I", "0");
+    enter("2", "0");
     finish();
     CHECK(dev->command_count >= 34);
 }
@@ -643,7 +643,7 @@ static void test_cli_waits_for_background_sensor_response(void)
     start();
     login(1);
     WAIT_FOR_SEC(seen(&dev->info_pending), 9);
-    enter("I");
+    enter("2");
     set(&dev->inspect_socket, 1);
     WAIT_FOR(seen(&dev->command_count) >= 2);
     enter("0");
@@ -653,15 +653,19 @@ static void test_cli_waits_for_background_sensor_response(void)
 
 /* ------------------------------------------------------------ device menu */
 
-static void test_garden_menu_keys_do_nothing_in_device_menu(void)
+static void test_device_menu_numbers(void)
 {
     Device *dev = add_device("F1", "FERTILIZER");
     start();
-    enter("5", "1", "1", "2", "3", "7", "L", "demo");
-    enter("1", "2", "3", "4", "5", "6", "7", "0");
+    /* Offline only 1 (log in) and 0 (back) exist. */
+    enter("5", "1", "2", "3", "7", "1", "demo");
+    enter("2", "3", "4", "8", "1", "0");
     const char *output = finish();
-    CHECK(count_text(output, "Invalid choice.") == 11);
-    CHECK(dev->command_count == 0 && dev->logins == 1);
+    CHECK(strstr(output, "1. Disconnect  2. Info  3. Power on  4. Power off"));
+    CHECK(strstr(output, "7. Manual control"));
+    CHECK(count_text(output, "Invalid choice.") == 4);
+    check_ops(dev, "GET_INFO CONTROL CONTROL");
+    CHECK(!strcmp(dev->commands[1].value, "ON") && !strcmp(dev->commands[2].value, "OFF"));
     CHECK(strstr(read_file("data/gardens.dat"), "DEVICE|F1|"));
 }
 
@@ -673,13 +677,13 @@ static void test_manual_menu_of_each_type(void)
     soil->sample_age = 660; /* Keep the relay quiet. */
     start();
     login(1);
-    enter("m", "0", "M", "2", "M", "1", "0");
+    enter("7", "0", "7", "2", "7", "1", "0");
     login(2);
-    enter("M", "1", "M", "2", "0");
+    enter("7", "1", "7", "2", "0");
     login(3);
-    enter("M", "0");
+    enter("7", "0");
     const char *output = finish();
-    /* Choice 2 does not exist on the feeder, and M does not exist on a sensor. */
+    /* Choice 2 does not exist on the feeder, and 7 does not exist on a sensor. */
     CHECK(count_text(output, "Invalid choice.") == 2);
     check_ops(feed, "MANUAL");
     CHECK(!strcmp(feed->commands[0].key, "FERTILIZE"));
@@ -692,7 +696,7 @@ static void test_fertilizer_units(void)
     add_device("F1", "FERTILIZER");
     start();
     login(1);
-    enter("I", "0");
+    enter("2", "0");
     const char *output = finish();
     CHECK(strstr(output, "2.5 g/L") && strstr(output, "5 L") && strstr(output, "12.5 g"));
 }
@@ -702,7 +706,7 @@ static void test_individual_humidity_thresholds(void)
     Device *dev = add_device("I1", "IRRIGATION");
     start();
     login(1);
-    enter("C", "1", "70", "C", "2", "30", "C", "1", "40", "C", "2", "80", "0");
+    enter("5", "1", "70", "5", "2", "30", "5", "1", "40", "5", "2", "80", "0");
     finish();
     char updates[1024] = "";
     for (int i = 0; i < dev->command_count; ++i) {
@@ -747,7 +751,7 @@ static void test_reconnect_after_ack_waits_for_new_sample_id(void)
     enter("0");
     login(2);
     WAIT_FOR(seen(&pump->delivery_count) == 1);
-    enter("D", "L", "demo");
+    enter("1", "1", "demo");
     WAIT_FOR(seen(&pump->logins) == 2);
     int polls = seen(&sensor->command_count);
     WAIT_FOR(seen(&sensor->command_count) >= polls + 2);
@@ -839,7 +843,7 @@ static void test_legacy_app_id_fits_protocol_without_rewriting_file(void)
     write_file("data/app_id.conf", legacy, strlen(legacy));
     start();
     login(1);
-    enter("I", "0");
+    enter("2", "0");
     finish();
     CHECK(dev->logins == 1 && strlen(dev->app_ids[0]) == 31);
     CHECK(!strncmp(dev->app_ids[0], legacy, 31));
@@ -898,7 +902,7 @@ static void test_second_controller_sees_saved_changes(void)
     strcat(rows, "END\n");
     replace_gardens(rows);
     login(1);
-    enter("I", "0", "1", "Third");
+    enter("2", "0", "1", "Third");
     const char *output = finish();
     CHECK(strstr(output, "Garden: Second (1 device(s))"));
     CHECK(dev->logins == 1 && dev->command_count == 1);
@@ -1005,7 +1009,7 @@ static void test_scan_follows_device_to_new_address(void)
     enter("3");
     respond(udp, replies);
     login(1);
-    enter("I", "0");
+    enter("2", "0");
     const char *output = finish();
     CHECK(strstr(output, "L1 is now at 127.0.0.1:"));
     CHECK(dev->command_count == 1);
@@ -1027,7 +1031,7 @@ static const struct {
     CASE(wrong_request_id),
     CASE(unanswered_request_times_out),
     CASE(cli_waits_for_background_sensor_response),
-    CASE(garden_menu_keys_do_nothing_in_device_menu),
+    CASE(device_menu_numbers),
     CASE(manual_menu_of_each_type),
     CASE(fertilizer_units),
     CASE(individual_humidity_thresholds),

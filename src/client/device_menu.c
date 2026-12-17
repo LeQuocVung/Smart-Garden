@@ -2,7 +2,6 @@
 #include "device_menu.h"
 #include "cli.h"
 #include "command_handler.h"
-#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <termios.h>
@@ -111,18 +110,6 @@ static void manual(ClientSession *session, DeviceType type)
     show_command_result(session, &command);
 }
 
-/* Letters keep these commands apart from the numbered garden menu. */
-static int choose_key(const char *keys, char *key)
-{
-    char input[32];
-    int status = cli_read_line("Select (0 back): ", input, sizeof input);
-    if (status != 1) {
-        return status;
-    }
-    *key = (char)toupper((unsigned char)input[0]);
-    return input[1] == '\0' && strchr(keys, *key) != NULL;
-}
-
 void device_menu(DeviceManager *manager, const DeviceRecord *device, const char *app_id)
 {
     ClientSession *session = device_manager_session(manager, device->device_id, 1);
@@ -135,16 +122,18 @@ void device_menu(DeviceManager *manager, const DeviceRecord *device, const char 
         printf("\n%s  %s:%d  %s\n", device->device_id, device->ip_address, device->tcp_port,
                connected ? "connected" : "offline");
         if (connected) {
-            printf("I. Info  N. Power on  F. Power off  C. Configure%s\n",
-                   device->type == DEVICE_SENSOR ? "" : "  M. Manual control");
-            puts("P. Change password  D. Disconnect");
+            puts("1. Disconnect  2. Info  3. Power on  4. Power off  5. Configure  6. Change "
+                 "password");
+            if (device->type != DEVICE_SENSOR) {
+                puts("7. Manual control");
+            }
         } else {
-            puts("L. Log in");
+            puts("1. Log in");
         }
-        char key;
-        const char *keys = !connected ? "0L" : device->type == DEVICE_SENSOR ? "0INFCPD" : "0INFCMPD";
-        int read = choose_key(keys, &key);
-        if (read < 0 || (read == 1 && key == '0')) {
+        int choice;
+        int maximum = connected ? (device->type == DEVICE_SENSOR ? 6 : 7) : 1;
+        int read = cli_choose("Select (0 back): ", maximum, &choice);
+        if (read < 0 || (read == 1 && !choice)) {
             return;
         }
         if (!read) {
@@ -157,18 +146,18 @@ void device_menu(DeviceManager *manager, const DeviceRecord *device, const char 
                 puts(client_status_text(client_authenticate(session, device, app_id, password)));
             }
             client_clear_secret(password, sizeof password);
-        } else if (key == 'D') {
+        } else if (choice == 1) {
             disconnect_device(session);
-        } else if (key == 'C') {
+        } else if (choice == 5) {
             configure(session, device->type);
-        } else if (key == 'P') {
+        } else if (choice == 6) {
             change_password(session);
-        } else if (key == 'M') {
+        } else if (choice == 7) {
             manual(session, device->type);
         } else {
             ClientCommand command = {.type = CLIENT_GET_INFO};
-            if (key != 'I') {
-                command = (ClientCommand){CLIENT_CONTROL, "POWER", key == 'N' ? "ON" : "OFF"};
+            if (choice != 2) {
+                command = (ClientCommand){CLIENT_CONTROL, "POWER", choice == 3 ? "ON" : "OFF"};
             }
             show_command_result(session, &command);
         }
