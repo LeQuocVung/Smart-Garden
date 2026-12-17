@@ -5,8 +5,8 @@
 /test/test_framing
 /test/test_parser
 /test_logic
-__pycache__/
-*.pyc
+/test_controller
+/bad_frames
 /logs/
 /data/app_id.conf
 /data/gardens.dat

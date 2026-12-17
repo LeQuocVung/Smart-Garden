@@ -26,7 +26,7 @@ DEMO_OBJS = src/test_main.o $(LOGIC_SRCS:.c=.o)
 OBJS = $(sort $(CLIENT_OBJS) $(SERVER_OBJS) $(DEMO_OBJS))
 HEADERS = $(wildcard include/*.h)
 
-.PHONY: all test clean
+.PHONY: all test test_client clean
 all: garden_client device_simulator
 
 garden_client: $(CLIENT_OBJS)
@@ -46,7 +46,7 @@ $(OBJS): $(HEADERS)
 
 # Rule dọn dẹp
 clean:
-	rm -f $(OBJS) garden_client device_simulator test_app test_logic
+	rm -f $(OBJS) garden_client device_simulator test_app test_logic test_controller bad_frames
 # Test tu dong cho Device Logic: dung dong ho gia thay cho logic_clock.c
 TEST_LOGIC_SRCS = $(filter-out src/device_logic/logic_clock.c,$(LOGIC_SRCS)) \
                   test/fake_clock.c test/test_device_logic.c
@@ -56,3 +56,14 @@ test_logic: $(TEST_LOGIC_SRCS) $(HEADERS) test/fake_clock.h
 
 test: test_logic
 	./test_logic
+
+# Test garden_client voi cac thiet bi gia lap (hay dung demo dang chay truoc)
+test_controller: test/test_controller.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< -o $@
+
+test_client: garden_client test_controller
+	./test_controller
+
+# Cong cu gui frame sai chuan cho Kich ban 4 trong docs/demo/demo.md
+bad_frames: test/bad_frames.c src/common/framing.c $(HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) test/bad_frames.c src/common/framing.c -o $@

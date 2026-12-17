@@ -4,7 +4,7 @@ Smart Garden mô phỏng vườn gồm cảm biến, thiết bị tưới, thi�
 
 ## Build trên Linux
 
-Cần GCC, Make và Python 3 (cho bộ test Controller). Chạy `make` ở thư mục gốc để build cả hai chương trình.
+Cần GCC và Make. Chạy `make` ở thư mục gốc để build cả hai chương trình.
 
 ```sh
 make
@@ -30,7 +30,7 @@ Tham số mẫu của các loại thiết bị nằm trong [`config/`](config/).
 
 ```sh
 make test
-python3 test/test_controller.py -v
+make test_client
 ```
 
-`make test` chạy bộ test Device Logic. Bộ test Controller dùng `garden_client` đã build và các thiết bị giả lập riêng, nên hãy dừng demo đang dùng cổng UDP 37020 trước khi chạy.
+`make test` chạy bộ test Device Logic. `make test_client` chạy bộ test Controller (`test/test_controller.c`, khoảng 3 phút), dùng `garden_client` đã build và các thiết bị giả lập riêng, nên hãy dừng demo đang dùng cổng UDP 37020 trước khi chạy.
