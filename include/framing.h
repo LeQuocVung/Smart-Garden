@@ -2,6 +2,7 @@
 #define FRAMING_H
 
 #include <stddef.h>
+#include <sys/time.h>
 
 int framing_set_io_timeout(int fd, int timeout_sec);
 

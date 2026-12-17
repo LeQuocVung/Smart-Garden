@@ -101,7 +101,6 @@ int sensor_init(int sample_interval_min) {
     g_sensor.nitrogen = 30.0;
     g_sensor.phosphorus = 20.0;
     g_sensor.potassium = 25.0;
-
     if (sample_interval_min < MIN_SAMPLE_INTERVAL_MIN || sample_interval_min > MAX_SAMPLE_INTERVAL_MIN) {
         g_sensor.sample_interval_min = DEFAULT_SAMPLE_INTERVAL_MIN;
     } else {

@@ -1,10 +1,25 @@
-# File build
 *.o
-/test_app
-/test_logic
-/device_simulator
+*.exe
 /garden_client
+/device_server
+/test/test_framing
+/test/test_parser
+/test_logic
+__pycache__/
+*.pyc
+/logs/
+/data/app_id.conf
+/data/gardens.dat
+/data/.app-id-*
+/data/.gardens-*
 
-# Du lieu sinh ra khi chay
+# Vung build and test outputs
+/test_app
+/device_simulator
 /logs/*.log
 /data/
+/test/test_auth
+/test/test_discovery
+/test/test_dispatcher
+/test/test_worker_pool
+/test/logs/*.log
