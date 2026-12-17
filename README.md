@@ -24,7 +24,7 @@ make
 ./garden_client
 ```
 
-Tham số mẫu của các loại thiết bị nằm trong [`config/`](config/). Khi thử chế độ tự động, đặt `SENSOR_SOURCE_ID` trong cấu hình khởi động của máy tưới và máy bón phân bằng ID cảm biến cùng vườn. Xem [kịch bản demo](docs/demo/demo.md) để thử các luồng điều khiển và cấu hình.
+Tham số mẫu của các loại thiết bị nằm trong [`config/`](config/). Để thử chế độ tự động, chạy thiết bị bằng file cấu hình, ví dụ `./device_simulator config/irrigation.conf`. `SENSOR_SOURCE_ID` của máy tưới và máy bón phân phải là ID cảm biến cùng vườn (file mẫu dùng `DEV-S01`). Xem [kịch bản demo](docs/demo/demo.md) để thử các luồng điều khiển và cấu hình.
 
 ## Kiểm thử
 
