@@ -2,6 +2,7 @@
 #include "device_menu.h"
 #include "cli.h"
 #include "command_handler.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <termios.h>
@@ -90,20 +91,36 @@ static void configure(ClientSession *session, DeviceType type)
 
 static void manual(ClientSession *session, DeviceType type)
 {
+    int fertilizer = type == DEVICE_FERTILIZER;
+    const char *prompt = fertilizer ? "1. Fertilize now  0. Back: " : "1. On  2. Off  0. Back: ";
+    int choice;
+    int status = cli_choose(prompt, fertilizer ? 1 : 2, &choice);
+    if (status != 1 || !choice) {
+        if (!status) {
+            puts("Invalid choice.");
+        }
+        return;
+    }
     const char *action = "FERTILIZE";
-    if (type == DEVICE_IRRIGATION || type == DEVICE_LIGHT) {
-        int choice;
-        if (cli_choose("1. On  2. Off  0. Back: ", 2, &choice) != 1 || !choice) {
-            return;
-        }
-        if (type == DEVICE_IRRIGATION) {
-            action = choice == 1 ? "PUMP_ON" : "PUMP_OFF";
-        } else {
-            action = choice == 1 ? "LIGHT_ON" : "LIGHT_OFF";
-        }
+    if (type == DEVICE_IRRIGATION) {
+        action = choice == 1 ? "PUMP_ON" : "PUMP_OFF";
+    } else if (type == DEVICE_LIGHT) {
+        action = choice == 1 ? "LIGHT_ON" : "LIGHT_OFF";
     }
     ClientCommand command = {CLIENT_MANUAL, action, "-"};
     show_command_result(session, &command);
+}
+
+/* Letters keep these commands apart from the numbered garden menu. */
+static int choose_key(const char *keys, char *key)
+{
+    char input[32];
+    int status = cli_read_line("Select (0 back): ", input, sizeof input);
+    if (status != 1) {
+        return status;
+    }
+    *key = (char)toupper((unsigned char)input[0]);
+    return input[1] == '\0' && strchr(keys, *key) != NULL;
 }
 
 void device_menu(DeviceManager *manager, const DeviceRecord *device, const char *app_id)
@@ -118,18 +135,16 @@ void device_menu(DeviceManager *manager, const DeviceRecord *device, const char 
         printf("\n%s  %s:%d  %s\n", device->device_id, device->ip_address, device->tcp_port,
                connected ? "connected" : "offline");
         if (connected) {
-            puts("1. Disconnect  2. Info  3. Power on  4. Power off  5. Configure  6. Change "
-                 "password");
-            if (device->type != DEVICE_SENSOR) {
-                puts("7. Manual control");
-            }
+            printf("I. Info  N. Power on  F. Power off  C. Configure%s\n",
+                   device->type == DEVICE_SENSOR ? "" : "  M. Manual control");
+            puts("P. Change password  D. Disconnect");
         } else {
-            puts("1. Log in");
+            puts("L. Log in");
         }
-        int choice;
-        int maximum = connected ? (device->type == DEVICE_SENSOR ? 6 : 7) : 1;
-        int read = cli_choose("Select (0 back): ", maximum, &choice);
-        if (read < 0 || (read == 1 && !choice)) {
+        char key;
+        const char *keys = !connected ? "0L" : device->type == DEVICE_SENSOR ? "0INFCPD" : "0INFCMPD";
+        int read = choose_key(keys, &key);
+        if (read < 0 || (read == 1 && key == '0')) {
             return;
         }
         if (!read) {
@@ -142,18 +157,18 @@ void device_menu(DeviceManager *manager, const DeviceRecord *device, const char 
                 puts(client_status_text(client_authenticate(session, device, app_id, password)));
             }
             client_clear_secret(password, sizeof password);
-        } else if (choice == 1) {
+        } else if (key == 'D') {
             disconnect_device(session);
-        } else if (choice == 5) {
+        } else if (key == 'C') {
             configure(session, device->type);
-        } else if (choice == 6) {
+        } else if (key == 'P') {
             change_password(session);
-        } else if (choice == 7) {
+        } else if (key == 'M') {
             manual(session, device->type);
         } else {
             ClientCommand command = {.type = CLIENT_GET_INFO};
-            if (choice != 2) {
-                command = (ClientCommand){CLIENT_CONTROL, "POWER", choice == 3 ? "ON" : "OFF"};
+            if (key != 'I') {
+                command = (ClientCommand){CLIENT_CONTROL, "POWER", key == 'N' ? "ON" : "OFF"};
             }
             show_command_result(session, &command);
         }

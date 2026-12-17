@@ -11,11 +11,11 @@ const char *client_status_text(ClientStatus status)
     static const char *const messages[] = {"OK",
                                            "Device offline. Log in first.",
                                            "Invalid input",
-                                           "Connection failed",
+                                           "Cannot connect. Check that the device is running, then scan again.",
                                            "Request timed out. Reconnect before continuing.",
                                            "Invalid protocol response",
-                                           "Login rejected",
-                                           "Device busy"};
+                                           "Login rejected: wrong password",
+                                           "Device busy: another controller is logged in"};
     return (unsigned)status < sizeof messages / sizeof *messages ? messages[status]
                                                                  : "Unknown error";
 }
