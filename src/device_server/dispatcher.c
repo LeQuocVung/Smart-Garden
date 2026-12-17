@@ -1,4 +1,5 @@
 #include "../../include/dispatcher.h"
+#include "../../include/logger.h"
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -223,6 +224,9 @@ int dispatch_command(AuthManager *auth, int client_fd, DeviceType device_type, c
         }
 
         int arc = auth_change_password(auth, client_fd, token, old_pw, new_pw);
+        /* Chi ghi ket qua, khong ghi password hay token */
+        log_event(device_id, "AUTH", "CHANGE_PASSWORD",
+                  arc == 0 ? "SUCCESS" : (arc == -2 ? ERR_STR_UNAUTHORIZED : "REJECTED"));
         if (arc == -2) {
             format_error(response, response_size, req_id, ERR_UNAUTHORIZED, "Invalid or expired token");
             return 0;

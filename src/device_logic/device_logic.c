@@ -199,6 +199,13 @@ static void restore_params(char *lines) {
     }
 }
 
+// Ghi log lenh SET_PARAM tu Controller: "HMIN=35" hoac "REJECTED HMIN=90"
+static void log_set_param(const char *prefix, const char *key, const char *value) {
+    char msg[MAX_KEY_LEN + MAX_VALUE_LEN + 32];
+    snprintf(msg, sizeof(msg), "%s%s=%s", prefix, key, value);
+    log_dev("COMMAND", "SET_PARAM", msg);
+}
+
 int device_logic_set_param(const char *key, const char *value) {
     if (!key || !value) return DL_ERR_INVALID_ARG;
     // Key chi danh cho file khoi dong, khong doi qua SET_PARAM tu mang
@@ -211,7 +218,10 @@ int device_logic_set_param(const char *key, const char *value) {
     int have_before = export_params(before, sizeof(before)) == 0;
 
     int rc = dispatch_set_param(key, value);
-    if (rc != DL_OK) return rc;
+    if (rc != DL_OK) {
+        log_set_param("REJECTED ", key, value);
+        return rc;
+    }
 
     // Luu ngay de giu sau khi chay lai (file 00 muc 4.6). Ghi that bai thi
     // giu gia tri hien hanh truoc lenh va bao loi noi bo.
@@ -221,6 +231,7 @@ int device_logic_set_param(const char *key, const char *value) {
         log_dev("CONFIG", "SAVE_FAILED", g_runtime_path);
         return DL_ERR_INTERNAL;
     }
+    log_set_param("", key, value);
     return DL_OK;
 }
 

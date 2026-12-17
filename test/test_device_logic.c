@@ -843,6 +843,35 @@ static void test_sample_config_files(void) {
     CHECK(info_is("HUMIDITY", "75"));
 }
 
+// ---------------------------------------------------------------- log SET_PARAM
+
+static int log_has(const char *path, const char *text) {
+    char line[512];
+    int found = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (strstr(line, text)) found = 1;
+    }
+    fclose(f);
+    return found;
+}
+
+static void test_set_param_log(void) {
+    printf("log: SET_PARAM thanh cong va bi tu choi\n");
+    const char *path = "logs/DEV-I01.log";
+    remove(path);
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(device_logic_set_param("HMIN", "35") == DL_OK);
+    CHECK(log_has(path, "| SET_PARAM | COMMAND | HMIN=35"));
+    CHECK(device_logic_set_param("HMIN", "90") == DL_ERR_INVALID_ARG);
+    CHECK(log_has(path, "| SET_PARAM | COMMAND | REJECTED HMIN=90"));
+    // Doc lai settings.conf khi khoi dong khong phai lenh cua Controller
+    remove(path);
+    restart_device("DEV-I01", DEVICE_IRRIGATION, NULL);
+    CHECK(info_is("HMIN", "35") && !log_has(path, "SET_PARAM"));
+}
+
 // ---------------------------------------------------------------- device_state
 
 static void test_device_state(void) {
@@ -945,6 +974,7 @@ int main(void) {
     test_automatic_controller();
     test_persistence();
     test_sample_config_files();
+    test_set_param_log();
     test_startup_config();
     test_sensor();
     test_info_keys();
