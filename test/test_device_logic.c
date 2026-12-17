@@ -915,6 +915,9 @@ static void test_manual_controller(void) {
     start_device("DEV-I01", DEVICE_IRRIGATION);
     CHECK(device_logic_manual("LIGHT_ON", "-") == DL_ERR_UNSUPPORTED);   // sai loai, du dang tat
     CHECK(device_logic_manual("PUMP_ON", "-") == DL_ERR_INVALID_STATE);  // tat nguon
+    char why[96];
+    device_logic_manual_reason(why, sizeof(why));
+    CHECK(strcmp(why, "Power is off, turn it on first") == 0);
     CHECK(device_state_override_active() == 0);
     CHECK(device_logic_manual("", "-") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_manual(NULL, "-") == DL_ERR_INVALID_ARG);
@@ -926,8 +929,13 @@ static void test_manual_controller(void) {
     // Lenh bi tu choi khong bat/gia han override
     start_device("DEV-F01", DEVICE_FERTILIZER);
     device_logic_set_power(1);
+    char reason[96];
     CHECK(device_logic_manual("FERTILIZE", "-") == DL_OK);
+    device_logic_manual_reason(reason, sizeof(reason));
+    CHECK(strcmp(reason, "Fertilizing in progress") == 0);
     tick(61);                                            // het override, dang nghi
+    device_logic_manual_reason(reason, sizeof(reason));
+    CHECK(strcmp(reason, "Resting between cycles, try again in 4 s") == 0);
     CHECK(device_state_override_active() == 0);
     CHECK(device_logic_manual("FERTILIZE", "-") == DL_ERR_INVALID_STATE);
     CHECK(device_state_override_active() == 0);

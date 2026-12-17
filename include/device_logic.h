@@ -21,6 +21,8 @@ int device_logic_set_param(const char *key, const char *value);
  * (SENSOR_SOURCE_ID; Sensor: HUMIDITY, N, P, K, FIXTURE_HUMIDITY). */
 int device_logic_set_startup_param(const char *key, const char *value);
 int device_logic_manual(const char *action, const char *argument);
+/* Giai thich vi sao lenh MANUAL vua bi tu choi voi DL_ERR_INVALID_STATE. */
+void device_logic_manual_reason(char *out, size_t capacity);
 int device_logic_apply_snapshot(const SensorSnapshot *sample);
 void device_logic_update(void);
 void device_logic_cleanup(void);

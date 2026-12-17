@@ -253,7 +253,7 @@ static void test_advanced_cases(void) {
     snprintf(payload, sizeof(payload), "MANUAL|22|%s|PUMP_ON|-", token);
     assert(dispatch_command(auth, fd, DEVICE_IRRIGATION, dev_id, type_str,
                             payload, resp, sizeof(resp), &close_session) == 0);
-    assert(strncmp(resp, "ERROR|22|INVALID_STATE|", 23) == 0);
+    assert(strcmp(resp, "ERROR|22|INVALID_STATE|Power is off, turn it on first") == 0);
 
     volatile int stop_flag = 0;
     pthread_t upd_tid;

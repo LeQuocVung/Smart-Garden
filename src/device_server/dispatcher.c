@@ -208,7 +208,13 @@ int dispatch_command(AuthManager *auth, int client_fd, DeviceType device_type, c
 
         int lrc = device_logic_manual(action, args);
         if (lrc != DL_OK) {
-            format_error(response, response_size, req_id, map_logic_rc(lrc), logic_err_msg(lrc, "Manual action failed"));
+            char reason[96];
+            if (lrc == DL_ERR_INVALID_STATE) {
+                device_logic_manual_reason(reason, sizeof(reason));
+            } else {
+                snprintf(reason, sizeof(reason), "%s", logic_err_msg(lrc, "Manual action failed"));
+            }
+            format_error(response, response_size, req_id, map_logic_rc(lrc), reason);
             return 0;
         }
         format_ok(response, response_size, req_id, "MANUAL_ACTION_COMPLETED");

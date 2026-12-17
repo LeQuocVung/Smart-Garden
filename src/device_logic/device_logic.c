@@ -239,6 +239,14 @@ int device_logic_manual(const char *action, const char *argument) {
     return manual_controller_apply(g_config.type, action, argument);
 }
 
+void device_logic_manual_reason(char *out, size_t capacity) {
+    if (!device_state_get_power()) {
+        snprintf(out, capacity, "Power is off, turn it on first");
+    } else if (g_config.type != DEVICE_FERTILIZER || !fertilizer_busy_reason(out, capacity)) {
+        snprintf(out, capacity, "Invalid state");
+    }
+}
+
 int device_logic_apply_snapshot(const SensorSnapshot *sample) {
     if (!sample) return DL_ERR_INVALID_ARG;
     if (g_config.type == DEVICE_IRRIGATION)

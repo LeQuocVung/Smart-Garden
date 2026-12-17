@@ -115,6 +115,22 @@ int fertilizer_manual_fertilize(void) {
     return ret;
 }
 
+int fertilizer_busy_reason(char *out, size_t capacity) {
+    pthread_mutex_lock(&fert_mutex);
+    time_t now = logic_mono_now();
+    int busy = 1;
+    if (g_fert.fertilizing) {
+        snprintf(out, capacity, "Fertilizing in progress");
+    } else if (now < g_fert.cooldown_until) {
+        snprintf(out, capacity, "Resting between cycles, try again in %ld s",
+                 (long)(g_fert.cooldown_until - now));
+    } else {
+        busy = 0;
+    }
+    pthread_mutex_unlock(&fert_mutex);
+    return busy;
+}
+
 int fertilizer_apply_snapshot(const SensorSnapshot *sample) {
     if (!sample) return -1;
     time_t now = logic_mono_now();

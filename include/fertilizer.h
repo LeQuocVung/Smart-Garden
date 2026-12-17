@@ -39,6 +39,8 @@ int fertilizer_init(void);
 int fertilizer_get_info(char *buffer, size_t capacity);
 int fertilizer_set_param(const char *key, const char *value);
 int fertilizer_manual_fertilize(void);
+// Ly do chua bon duoc: ghi vao out va tra 1; 0 neu khong vuong gi
+int fertilizer_busy_reason(char *out, size_t capacity);
 int fertilizer_apply_snapshot(const SensorSnapshot *sample);
 int fertilizer_update(void);
 int fertilizer_export_params(char *buffer, size_t capacity);
