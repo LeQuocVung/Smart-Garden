@@ -198,7 +198,8 @@ static int run_menu(Controller *app)
             } else {
                 printf("%d device(s) found.\n", found);
                 for (int i = 0; i < found; ++i) {
-                    printf("%s  %s:%d\n", app->discovered[i].device_id,
+                    printf("%s  %s  %s:%d\n", app->discovered[i].device_id,
+                           garden_device_type_name(app->discovered[i].type),
                            app->discovered[i].ip_address, app->discovered[i].tcp_port);
                 }
             }

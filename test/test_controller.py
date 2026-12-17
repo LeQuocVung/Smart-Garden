@@ -451,7 +451,8 @@ class ClientTests(unittest.TestCase):
             udp.sendto(reply,addr)
         output = self.finish()
         self.assertIn("2 device(s) found.", output)
-        self.assertIn("L1  127.0.0.1:41004",output)
+        self.assertIn("L1  LIGHT  127.0.0.1:41004", output)
+        self.assertIn("S1  SENSOR  127.0.0.1:41001", output)
 
 if __name__ == "__main__":
     unittest.main()
