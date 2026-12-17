@@ -28,12 +28,30 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
 
 ---
 
-### 0.2. Cách nhập mật khẩu và xác thực (`HELLO` & `CHANGE_PASSWORD`)
+### 0.2. Phím trong menu
+
+* **Menu chính (quản lý vườn)** dùng phím **số** `1`–`9`.
+* **Menu từng thiết bị** dùng phím **chữ** (gõ hoa hay thường đều được), nên không trùng với menu chính:
+
+| Phím | Chức năng | Lệnh gửi đi |
+|---|---|---|
+| `L` | Log in (khi `offline`) | `HELLO` |
+| `I` | Xem thông tin | `GET_INFO` |
+| `N` / `F` | Bật nguồn / tắt nguồn | `CONTROL` `POWER` `ON` / `OFF` |
+| `C` | Đặt thông số | `SET_PARAM` |
+| `M` | Điều khiển trực tiếp (Sensor không có) | `MANUAL` |
+| `P` | Đổi mật khẩu | `CHANGE_PASSWORD` |
+| `D` | Ngắt kết nối | |
+| `0` | Quay lại | |
+
+---
+
+### 0.3. Cách nhập mật khẩu và xác thực (`HELLO` & `CHANGE_PASSWORD`)
 
 1. **Mật khẩu mặc định:** Mỗi tiến trình `device_simulator` khởi tạo với mật khẩu mặc định **`123456`** (trừ khi truyền mật khẩu riêng qua tham số khởi động hoặc file `.conf`). Nếu thiết bị đã từng đổi mật khẩu, mật khẩu lưu trong `data/devices/<device_id>/password.conf` được ưu tiên hơn cả hai cách trên.
 2. **Thao tác đăng nhập (`Log in`):**
    * Tại menu chính của `garden_client`, chọn `5. Manage garden device` $\rightarrow$ chọn số thứ tự thiết bị (trạng thái ban đầu là `offline`).
-   * Chọn **`1. Log in`** và nhập mật khẩu tại dòng nhắc `Password:`.
+   * Chọn **`L. Log in`** và nhập mật khẩu tại dòng nhắc `Password:`.
    * **Mật khẩu đúng:** Server trả `AUTH_OK`, cấp `token` gắn với kết nối TCP hiện tại, trạng thái thiết bị chuyển sang `connected` và mở menu điều khiển.
    * **Mật khẩu sai:** Server trả `AUTH_FAIL` (`INVALID_CREDENTIALS`), đóng socket TCP và thiết bị giữ trạng thái `offline`.
 3. **Thao tác đổi mật khẩu (`CHANGE_PASSWORD`):**
@@ -43,7 +61,7 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
 
 ---
 
-### 0.3. Build và dọn dẹp trạng thái cũ trước khi bắt đầu Demo
+### 0.4. Build và dọn dẹp trạng thái cũ trước khi bắt đầu Demo
 
 1. Build cả hai chương trình:
    ```bash
@@ -55,7 +73,7 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
    rm -rf data/devices
    mkdir -p logs
    ```
-3. Mở `./garden_client`: nếu vẫn còn các khu vườn lưu từ lần chạy trước, chọn `2. Select garden` $\rightarrow$ `8. Delete garden` để xóa sạch trước khi chạy Kịch bản 1 (tránh gặp thông báo `Garden update: File exists` khi thêm lại thiết bị).
+3. Mở `./garden_client`: nếu vẫn còn các khu vườn lưu từ lần chạy trước, chọn `2. Select garden` $\rightarrow$ `8. Delete garden` để xóa sạch trước khi chạy Kịch bản 1 (một thiết bị chỉ thuộc một vườn, nên nếu còn vườn cũ thì khi thêm lại client báo `DEV-... is already in garden ...`).
 
 ---
 
@@ -86,26 +104,27 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
 
 ### Bước 3: Thử mật khẩu sai, đăng nhập đúng, thao tác & đổi mật khẩu
 1. Nhập `5` (**Manage garden device**) $\rightarrow$ nhập `1` (`DEV-S01`).
-2. Nhập `1` (**Log in**) $\rightarrow$ nhập mật khẩu sai `000000`:
-   * **Kết quả mong đợi:** Server từ chối (`AUTH_FAIL`), client thông báo lỗi xác thực và giữ trạng thái `offline`.
-3. Nhập `1` (**Log in**) $\rightarrow$ nhập mật khẩu đúng `123456`:
+2. Nhập `L` (**Log in**) $\rightarrow$ nhập mật khẩu sai `000000`:
+   * **Kết quả mong đợi:** Server từ chối (`AUTH_FAIL`), client hiện `Login rejected: wrong password` và giữ trạng thái `offline`.
+3. Nhập `L` (**Log in**) $\rightarrow$ nhập mật khẩu đúng `123456`:
    * **Kết quả mong đợi:** Xác thực thành công (`AUTH_OK`), trạng thái chuyển sang `connected`.
-4. Chọn **Get info (`GET_INFO`)**:
+4. Nhập `I` (**Info**, lệnh `GET_INFO`):
    * **Kết quả mong đợi:** Hiển thị các thông số khởi tạo mặc định của cảm biến (`POWER`, `HUMIDITY`, `N`, `P`, `K`, `SAMPLE_INTERVAL_MIN`, `SENSOR_DATA_VALID`).
-5. Chọn **Control (`CONTROL`)** $\rightarrow$ `POWER` $\rightarrow$ `ON` (sau đó thử tắt `OFF` rồi bật lại `ON`) và gọi **Get info**:
+5. Nhập `N` (**Power on**), sau đó thử `F` (**Power off**) rồi bật lại `N`, mỗi lần nhập `I` để xem:
    * **Kết quả mong đợi:** Trạng thái `POWER` thay đổi tương ứng (`ON`/`OFF`).
-6. Chọn **Set parameter (`SET_PARAM`)** $\rightarrow$ `SAMPLE_INTERVAL_MIN` $\rightarrow$ nhập `2`, sau đó gọi **Get info**:
+6. Nhập `C` (**Configure**, lệnh `SET_PARAM`) $\rightarrow$ chọn `SAMPLE_INTERVAL_MIN` $\rightarrow$ nhập `2`, sau đó nhập `I`:
    * **Kết quả mong đợi:** Xác nhận `SAMPLE_INTERVAL_MIN=2`.
-7. Chọn **Change password (`CHANGE_PASSWORD`)** $\rightarrow$ nhập mật khẩu cũ `123456` $\rightarrow$ nhập mật khẩu mới `654321` $\rightarrow$ nhập lại `654321` để xác nhận:
+7. Nhập `P` (**Change password**, lệnh `CHANGE_PASSWORD`) $\rightarrow$ nhập mật khẩu cũ `123456` $\rightarrow$ nhập mật khẩu mới `654321` $\rightarrow$ nhập lại `654321` để xác nhận:
    * **Kết quả mong đợi:** Server trả `PASSWORD_CHANGED` và ngắt phiên cũ; thiết bị chuyển về `offline`.
-8. Thử `1. Log in` lại bằng mật khẩu cũ `123456` (**bị từ chối**), sau đó `1. Log in` bằng mật khẩu mới `654321` (**đăng nhập thành công**).
+8. Nhập `L` đăng nhập lại bằng mật khẩu cũ `123456` (**bị từ chối**), sau đó nhập `L` với mật khẩu mới `654321` (**đăng nhập thành công**).
 9. Thoát về menu chính (`0`), thoát client (`0`), kiểm tra file log tại Terminal 1:
    ```bash
    cat logs/DEV-S01.log
    ```
    * **Kết quả mong đợi:** Ghi đầy đủ sự kiện khởi động, xác thực thất bại/thành công, đổi tham số, đổi mật khẩu (không lưu mật khẩu thô hay token). Dừng Terminal 1 (`Ctrl+C`).
-10. **Mật khẩu mới còn hiệu lực sau khi khởi động lại:** chạy lại đúng lệnh ở Bước 1, mở `./garden_client`, chọn vườn (`2`), vào `5` $\rightarrow$ `DEV-S01` và `Log in`:
-    * **Kết quả mong đợi:** `123456` bị từ chối, `654321` đăng nhập thành công.
+10. **Mật khẩu mới còn hiệu lực sau khi khởi động lại:** **ở Terminal 1 chạy lại đúng lệnh ở Bước 1 trước**, rồi mới mở `./garden_client`, chọn vườn (`2`), vào `5` $\rightarrow$ `DEV-S01` và nhập `L`:
+    * **Kết quả mong đợi:** `123456` bị từ chối (`Login rejected: wrong password`), `654321` đăng nhập thành công.
+    * Nếu cả hai mật khẩu đều hiện `Cannot connect...` thì thiết bị chưa chạy lại hoặc đã đổi địa chỉ: kiểm tra Terminal 1, rồi nhập `3` (**Scan devices**) để client tự cập nhật địa chỉ.
 11. Thoát client, dừng Terminal 1 và xóa mật khẩu đã lưu để các kịch bản sau dùng lại `123456`:
     ```bash
     rm -rf data/devices
@@ -142,42 +161,43 @@ Tài liệu hướng dẫn chi tiết các bước demo trực tiếp hệ thố
 4. Nhập `5` (**Manage garden device**) $\rightarrow$ kiểm tra danh sách hiển thị đủ 4 thiết bị.
 
 ### Bước 3: Lấy thông tin, Cấu hình tham số & Điều khiển trực tiếp (`MANUAL`) từng thiết bị
-*(Mật khẩu đăng nhập cho cả 4 thiết bị là `123456`; bật `POWER=ON` trước khi gửi lệnh `MANUAL`)*
+*(Mật khẩu đăng nhập cho cả 4 thiết bị là `123456`; phải bật nguồn `N` trước khi dùng `M`, nếu không server từ chối với `INVALID_STATE: Power is off, turn it on first`)*
 
 1. **Trên Sensor (`DEV-S01`):**
-   * `Log in` (`123456`) $\rightarrow$ bật `CONTROL` `POWER=ON` $\rightarrow$ gọi `GET_INFO` kiểm tra các chỉ số độ ẩm đất `HUMIDITY` và dinh dưỡng `N`, `P`, `K`.
+   * `L` (`123456`) $\rightarrow$ `N` bật nguồn $\rightarrow$ `I` kiểm tra các chỉ số độ ẩm đất `HUMIDITY` và dinh dưỡng `N`, `P`, `K`.
 2. **Trên Irrigation (`DEV-I01`):**
-   * `Log in` (`123456`) $\rightarrow$ `GET_INFO` xem thông số khởi tạo.
-   * **Thiết lập thông số tưới nước (`SET_PARAM`):**
+   * `L` (`123456`) $\rightarrow$ `I` xem thông số khởi tạo.
+   * **Thiết lập thông số tưới nước (`C`, lệnh `SET_PARAM`):**
      * `HMIN` = `35`
      * `HMAX` = `75`
      * `WATER_DURATION_SEC` = `15`
      * `SCHEDULE` = `06:30,18:00`
-   * **Điều khiển trực tiếp (`MANUAL`):**
-     * Bật nguồn `CONTROL` `POWER=ON`.
-     * Gửi `MANUAL` $\rightarrow$ `PUMP_ON` $\rightarrow$ gọi `GET_INFO` thấy bơm đang bật (`ON`).
-     * Gửi `MANUAL` $\rightarrow$ `PUMP_OFF` $\rightarrow$ gọi `GET_INFO` thấy bơm đã tắt (`OFF`).
+   * **Điều khiển trực tiếp (`M`, lệnh `MANUAL`):**
+     * Nhập `N` bật nguồn.
+     * `M` $\rightarrow$ `1. On` (`PUMP_ON`) $\rightarrow$ `I` thấy bơm đang bật (`ON`).
+     * `M` $\rightarrow$ `2. Off` (`PUMP_OFF`) $\rightarrow$ `I` thấy bơm đã tắt (`OFF`).
 3. **Trên Fertilizer (`DEV-F01`):**
-   * `Log in` (`123456`) $\rightarrow$ `GET_INFO` xem thông số khởi tạo.
-   * **Thiết lập thông số bón phân (`SET_PARAM`):**
+   * `L` (`123456`) $\rightarrow$ `I` xem thông số khởi tạo.
+   * **Thiết lập thông số bón phân (`C`, lệnh `SET_PARAM`):**
      * `NMIN` = `25`
      * `PMIN` = `20`
      * `KMIN` = `30`
      * `CONCENTRATION_G_PER_L` = `3.0`
      * `VOLUME_L` = `4.0`
-   * **Điều khiển trực tiếp (`MANUAL`):**
-     * Bật nguồn `CONTROL` `POWER=ON`.
-     * Gửi `MANUAL` $\rightarrow$ `FERTILIZE` $\rightarrow$ gọi `GET_INFO` kiểm tra trạng thái chu kỳ bón phân đang hoạt động.
+   * **Điều khiển trực tiếp (`M`, lệnh `MANUAL`):**
+     * Nhập `N` bật nguồn.
+     * `M` $\rightarrow$ `1. Fertilize now` (`FERTILIZE`) $\rightarrow$ `I` thấy `FERTILIZING=YES` (nhập `I` trong vòng 5 giây).
+     * Bón xong 5 giây, máy **nghỉ 60 giây** trước lần bón tiếp theo. Bón lại trong lúc nghỉ thì server từ chối: `INVALID_STATE: Resting between cycles, try again in ... s`. Đây là hành vi đúng thiết kế.
 4. **Trên Light (`DEV-L01`):**
-   * `Log in` (`123456`) $\rightarrow$ `GET_INFO` xem thông số khởi tạo.
-   * **Thiết lập thông số đèn quang hợp (`SET_PARAM`):**
+   * `L` (`123456`) $\rightarrow$ `I` xem thông số khởi tạo.
+   * **Thiết lập thông số đèn quang hợp (`C`, lệnh `SET_PARAM`):**
      * `POWER_WATT` = `120`
      * `SCHEDULE` = `18:00-22:30`
      * `SCHEDULE_ENABLED` = `ON`
-   * **Điều khiển trực tiếp (`MANUAL`):**
-     * Bật nguồn `CONTROL` `POWER=ON`.
-     * Gửi `MANUAL` $\rightarrow$ `LIGHT_ON` $\rightarrow$ gọi `GET_INFO` thấy đèn sáng (`ON`, ghi đè lịch trong 60 giây).
-     * Gửi `MANUAL` $\rightarrow$ `LIGHT_OFF` $\rightarrow$ gọi `GET_INFO` thấy đèn tắt (`OFF`).
+   * **Điều khiển trực tiếp (`M`, lệnh `MANUAL`):**
+     * Nhập `N` bật nguồn.
+     * `M` $\rightarrow$ `1. On` (`LIGHT_ON`) $\rightarrow$ `I` thấy đèn sáng (`ON`, ghi đè lịch trong 60 giây).
+     * `M` $\rightarrow$ `2. Off` (`LIGHT_OFF`) $\rightarrow$ `I` thấy đèn tắt (`OFF`).
 
 ### Bước 4: Kiểm tra log hoạt động của từng thiết bị
 ```bash
@@ -208,7 +228,7 @@ cat logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
    * **Kết quả mong đợi:** Dù có **5** tiến trình cảm biến cùng phản hồi UDP `DEVICE|1|...`, client tự động loại bỏ bản ghi trùng `device_id` và chỉ hiển thị **4** thiết bị phân biệt (`DEV-S01`, `DEV-S02`, `DEV-S03`, `DEV-S04`). `DEV-S01` có thể hiện cổng `41001` hoặc `41008`, tùy tiến trình nào trả lời trước.
 2. Tạo `vuon-A` (`1`), thêm `DEV-S01` (`4` $\rightarrow$ chọn mục `DEV-S01`) $\rightarrow$ `Garden saved.`.
 3. Thử thêm tiếp `DEV-S02` vào cùng `vuon-A` (`4` $\rightarrow$ chọn mục `DEV-S02`):
-   * **Kết quả mong đợi:** Client từ chối vì mỗi vườn chỉ được phép có tối đa 1 Sensor.
+   * **Kết quả mong đợi:** Client từ chối vì mỗi vườn chỉ được phép có tối đa 1 Sensor: `This garden already has a sensor. Each garden can have only one.`
 4. Tạo `vuon-B` (`1`), thêm `DEV-S02` (`4` $\rightarrow$ chọn mục `DEV-S02`) $\rightarrow$ `Garden saved.`.
 5. Dùng `2` (**Select garden**) chuyển về `vuon-A`, dùng `7` (**Remove device**) gỡ `DEV-S01` khỏi `vuon-A`, sau đó tạo `vuon-C` (`1`) và thêm lại `DEV-S01` (`4`) thành công.
 6. Dừng cả 5 tiến trình (`Ctrl+C`) và xóa các vườn test bằng `8` (**Delete garden**) nếu cần.
@@ -225,42 +245,29 @@ cat logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
 ```
 
 ### Bước 2: Thao tác nhập sai trên `garden_client` (Terminal 2)
-1. **Nhập sai số thứ tự trên menu:** Tại `4. Add discovered device` (chỉ có 1 thiết bị), nhập `99` hoặc `-1` $\rightarrow$ client từ chối nhẹ nhàng, không crash.
+Mở `./garden_client`, nhập `1` tạo vườn `vuon-test` (hoặc `2` chọn vườn có sẵn), rồi nhập `4` (**Add discovered device**): nếu chưa quét, client tự quét.
+
+1. **Nhập sai số thứ tự trên menu:** Tại danh sách của `4` (chỉ có 1 thiết bị), nhập `99` hoặc `-1` $\rightarrow$ client từ chối nhẹ nhàng, không crash. Nhập lại `4` $\rightarrow$ `1` $\rightarrow$ `Garden saved.`, dòng đầu menu hiện `Garden: vuon-test (1 device(s))`.
 2. **Nhập tham số sai ràng buộc:**
-   * `Log in` (`123456`) vào `DEV-I01`.
-   * Vào `SET_PARAM` nhập `HMIN` = `90` (lớn hơn `HMAX` = `70`), hoặc `WATER_DURATION_SEC` = `-5` $\rightarrow$ client chặn trước khi gửi và báo `Invalid value or current thresholds unavailable.`; gọi `GET_INFO` thấy cấu hình hợp lệ cũ được giữ nguyên. Server cũng tự kiểm tra lại các ràng buộc này (`ERROR|...|INVALID_ARGUMENT|...`).
+   * Nhập `5` $\rightarrow$ `DEV-I01` $\rightarrow$ `L` (`123456`).
+   * Nhập `C`, đặt `HMIN` = `90` (lớn hơn `HMAX` = `70`), hoặc `WATER_DURATION_SEC` = `-5` $\rightarrow$ client chặn trước khi gửi và báo `Invalid value or current thresholds unavailable.`; nhập `I` thấy cấu hình hợp lệ cũ được giữ nguyên. Server cũng tự kiểm tra lại các ràng buộc này (`ERROR|...|INVALID_ARGUMENT|...`).
 3. **Gửi lệnh điều khiển trực tiếp khi đang tắt nguồn (`INVALID_STATE`):**
-   * Đặt `CONTROL` `POWER=OFF`, sau đó gửi `MANUAL` `PUMP_ON` $\rightarrow$ server từ chối, client hiện `INVALID_STATE: Invalid state`.
+   * Nhập `F` tắt nguồn, sau đó `M` $\rightarrow$ `1. On` $\rightarrow$ server từ chối, client hiện `INVALID_STATE: Power is off, turn it on first`.
 4. **Hai Client cùng kết nối vào 1 thiết bị (`DEVICE_BUSY`):**
    * Giữ phiên đăng nhập đang mở ở **Terminal 2**.
-   * Mở **Terminal 3**, chạy `./garden_client` thứ hai ở cùng thư mục, chọn vườn đã lưu (`2`), vào `5` $\rightarrow$ `DEV-I01` và bấm `1. Log in` với mật khẩu đúng `123456` $\rightarrow$ server trả `ERROR|0|DEVICE_BUSY|...`, client hiện `Device busy` và socket của Terminal 3 bị đóng; phiên ở Terminal 2 vẫn hoạt động bình thường.
+   * Mở **Terminal 3**, chạy `./garden_client` thứ hai ở cùng thư mục, chọn vườn đã lưu (`2`), vào `5` $\rightarrow$ `DEV-I01` và nhập `L` với mật khẩu đúng `123456` $\rightarrow$ server trả `ERROR|0|DEVICE_BUSY|...`, client hiện `Device busy: another controller is logged in` và socket của Terminal 3 bị đóng; phiên ở Terminal 2 vẫn hoạt động bình thường.
+   * Hai client ở cùng thư mục dùng chung danh sách vườn: thêm thiết bị ở client này thì client kia tự nạp lại ở lần bấm phím tiếp theo (`Garden list changed by another controller, reloaded.`) và không ghi đè lên nhau.
 
 ### Bước 3: Gửi frame TCP sai chuẩn giao thức trực tiếp tới Server (Terminal 3)
 ```bash
-python3 - << 'EOF'
-import socket, struct
-
-def send_raw(text):
-    s = socket.create_connection(("127.0.0.1", 41002), timeout=3)
-    data = text.encode("ascii")
-    s.sendall(struct.pack("!I", len(data)) + data)
-    hdr = s.recv(4)
-    if not hdr:
-        s.close()
-        return "<CLOSED>"
-    n = struct.unpack("!I", hdr)[0]
-    out = s.recv(n).decode("ascii", errors="replace")
-    s.close()
-    return out
-
-print("1. Gui lenh truoc HELLO:", send_raw("GET_INFO|2|FAKE_TOKEN"))
-print("2. Sai protocol version:", send_raw("HELLO|99|APP-TEST|123456"))
-
-s3 = socket.create_connection(("127.0.0.1", 41002), timeout=3)
-s3.sendall(struct.pack("!I", 999999))
-print("3. Frame vuot qua 4096 bytes:", s3.recv(16))
-s3.close()
-EOF
+make bad_frames
+./bad_frames 127.0.0.1 41002
+```
+Chương trình C này (`test/bad_frames.c`) gửi lần lượt lệnh trước `HELLO`, sai phiên bản giao thức và frame vượt 4096 byte:
+```text
+1. Gui lenh truoc HELLO: ERROR|0|BAD_FORMAT|...
+2. Sai protocol version: ERROR|0|UNSUPPORTED_VERSION|...
+3. Frame vuot qua 4096 bytes: <server dong ket noi>
 ```
 * **Kết quả mong đợi:** Server trả mã lỗi chuẩn (`BAD_FORMAT`, `UNSUPPORTED_VERSION`) hoặc đóng kết nối an toàn khi kích thước frame vượt ngưỡng, ghi nhận vào log và tiến trình thiết bị ở Terminal 1 vẫn chạy ổn định.
 
@@ -287,12 +294,12 @@ rm -rf data/devices logs/*.log
   ```
 
 ### Bước 2: Thêm thiết bị, đặt lịch đèn và bật nguồn (Terminal 6)
-Mở `./garden_client`, quét (`3`), tạo vườn `vuon-auto` (`1`), thêm cả 4 thiết bị (`4`). Sau đó vào `5` và làm **đúng thứ tự** dưới đây. Sau mỗi thiết bị nhập `0` để quay ra, **không chọn Disconnect**, vì client chỉ chuyển số liệu cảm biến khi các thiết bị còn kết nối.
+Mở `./garden_client`, quét (`3`), tạo vườn `vuon-auto` (`1`), thêm cả 4 thiết bị (`4`). Sau đó vào `5` và làm **đúng thứ tự** dưới đây. Sau mỗi thiết bị nhập `0` để quay ra, **không nhập `D` (Disconnect)**, vì client chỉ chuyển số liệu cảm biến khi các thiết bị còn kết nối.
 
-1. **`DEV-L01`:** `Log in` $\rightarrow$ `5. Configure` $\rightarrow$ `SCHEDULE` = từ 2 phút sau đến 30 phút sau giờ hiện tại (ví dụ đang là 14:00 thì nhập `14:02-14:30`) $\rightarrow$ `3. Power on`.
-2. **`DEV-F01`:** `Log in` $\rightarrow$ `3. Power on`.
-3. **`DEV-I01`:** `Log in` $\rightarrow$ `3. Power on` $\rightarrow$ `2. Info` thấy `AUTO_ENABLED=ON`, `CURRENT_HUMIDITY=-` (chưa có mẫu).
-4. **`DEV-S01`:** `Log in` $\rightarrow$ `3. Power on` (bật cuối cùng để mẫu 25% đến khi các thiết bị khác đã sẵn sàng).
+1. **`DEV-L01`:** `L` $\rightarrow$ `C` $\rightarrow$ `SCHEDULE` = từ 2 phút sau đến 30 phút sau giờ hiện tại (ví dụ đang là 14:00 thì nhập `14:02-14:30`) $\rightarrow$ `N`.
+2. **`DEV-F01`:** `L` $\rightarrow$ `N`.
+3. **`DEV-I01`:** `L` $\rightarrow$ `N` $\rightarrow$ `I` thấy `AUTO_ENABLED=ON`, `CURRENT_HUMIDITY=-` (chưa có mẫu).
+4. **`DEV-S01`:** `L` $\rightarrow$ `N` (bật cuối cùng để mẫu 25% đến khi các thiết bị khác đã sẵn sàng).
 
 ### Bước 3: Tưới theo ngưỡng `HMIN` và bón phân tự động
 Trong khoảng 5 giây sau khi bật cảm biến, Terminal 5 hiện:
@@ -309,8 +316,8 @@ Trong khoảng 5 giây sau khi bật cảm biến, Terminal 5 hiện:
 * N, P, K vẫn thấp nên máy bón chạy thêm lần nữa ở các phút sau, cách nhau ít nhất 60 giây.
 
 ### Bước 4: Tưới theo lịch với điều kiện `HMAX`
-Chờ `DEV-I01` nhận mẫu 75% (`2. Info` thấy `CURRENT_HUMIDITY=75`), rồi vào `DEV-I01`:
-1. **Độ ẩm vượt `HMAX` thì không tưới:** `5. Configure` $\rightarrow$ `SCHEDULE` = 1 phút sau giờ hiện tại. Đến giờ, log hiện:
+Chờ `DEV-I01` nhận mẫu 75% (`I` thấy `CURRENT_HUMIDITY=75`), rồi vào `DEV-I01`:
+1. **Độ ẩm vượt `HMAX` thì không tưới:** `C` $\rightarrow$ `SCHEDULE` = 1 phút sau giờ hiện tại. Đến giờ, log hiện:
    ```text
    ... | DEV-I01 | SKIP | SCHEDULE | HUMIDITY_ABOVE_HMAX
    ```
@@ -319,11 +326,11 @@ Chờ `DEV-I01` nhận mẫu 75% (`2. Info` thấy `CURRENT_HUMIDITY=75`), rồi
    ... | DEV-I01 | PUMP_ON | SCHEDULE | SCHEDULED
    ```
 
-Không dùng `7. Manual control` trên `DEV-I01` trong bước này: lệnh tay tạm dừng chế độ tự động 60 giây.
+Không dùng `M` trên `DEV-I01` trong bước này: lệnh tay tạm dừng chế độ tự động 60 giây.
 
 ### Bước 5: Đèn theo lịch và điều khiển tay bên cạnh lịch
-1. Đến giờ bắt đầu đã đặt ở Bước 2, log hiện `DEV-L01 | LIGHT_ON | SCHEDULE | START_TIME`; `2. Info` trên `DEV-L01` thấy `LIGHT_STATE=ON`, `POWER_WATT=60`.
-2. Khi đèn đang sáng theo lịch, chọn `7. Manual control` $\rightarrow$ `2. Off`: đèn tắt ngay (`LIGHT_OFF | MANUAL`).
+1. Đến giờ bắt đầu đã đặt ở Bước 2, log hiện `DEV-L01 | LIGHT_ON | SCHEDULE | START_TIME`; `I` trên `DEV-L01` thấy `LIGHT_STATE=ON`, `POWER_WATT=60`.
+2. Khi đèn đang sáng theo lịch, chọn `M` $\rightarrow$ `2. Off`: đèn tắt ngay (`LIGHT_OFF | MANUAL`).
 3. Sau 60 giây, đèn tự sáng lại theo lịch (`LIGHT_ON | SCHEDULE`).
 4. Đặt lại `SCHEDULE` giữ giờ bắt đầu, giờ kết thúc là 1 phút sau giờ hiện tại (ví dụ `14:02-14:09`). Đến giờ kết thúc, log hiện `DEV-L01 | LIGHT_OFF | SCHEDULE | END_TIME`.
 
