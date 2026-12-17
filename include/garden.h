@@ -36,6 +36,8 @@ int garden_create(GardenManager *manager, const char *name);
 int garden_rename(GardenManager *manager, size_t index, const char *name);
 int garden_remove(GardenManager *manager, size_t index);
 int garden_add_device(GardenManager *manager, size_t index, const DeviceRecord *device);
+/* Find a device in any garden. owner may be NULL. */
+DeviceRecord *garden_find_device(const GardenManager *manager, const char *id, const Garden **owner);
 int garden_remove_device(GardenManager *manager, size_t index, size_t device);
 int garden_import(GardenManager *manager, const Garden *garden);
 
