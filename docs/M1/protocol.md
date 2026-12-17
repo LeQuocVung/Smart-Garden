@@ -279,6 +279,7 @@ Dùng ở Server để phân loại command sau khi parse tên. Tên có tiền 
 | `ERR_UNKNOWN_COMMAND` | `ERR_STR_UNKNOWN_COMMAND` | Command không tồn tại |
 | `ERR_UNAUTHORIZED` | `ERR_STR_UNAUTHORIZED` | Chưa xác thực hoặc token sai |
 | `ERR_INVALID_ARGUMENT` | `ERR_STR_INVALID_ARGUMENT` | Giá trị không hợp lệ |
+| `ERR_INVALID_STATE` | `ERR_STR_INVALID_STATE` | Trạng thái hiện tại không cho phép thao tác (ví dụ bật bơm khi tắt nguồn) |
 | `ERR_UNSUPPORTED_COMMAND` | `ERR_STR_UNSUPPORTED_COMMAND` | Thiết bị không hỗ trợ command này |
 | `ERR_UNSUPPORTED_VERSION` | `ERR_STR_UNSUPPORTED_VERSION` | Protocol version không hỗ trợ |
 | `ERR_DEVICE_BUSY` | `ERR_STR_DEVICE_BUSY` | Thiết bị đang có Client khác |

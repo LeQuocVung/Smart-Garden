@@ -20,6 +20,7 @@ static const char *error_code_str(ProtocolErrorCode code) {
         case ERR_DEVICE_BUSY:         return ERR_STR_DEVICE_BUSY;
         case ERR_INTERNAL_ERROR:      return ERR_STR_INTERNAL_ERROR;
         case ERR_INVALID_CREDENTIALS: return ERR_STR_INVALID_CREDENTIALS;
+        case ERR_INVALID_STATE:       return ERR_STR_INVALID_STATE;
         default:                      return ERR_STR_INTERNAL_ERROR;
     }
 }
@@ -37,7 +38,7 @@ static ProtocolErrorCode map_logic_rc(int rc) {
         case DL_OK:                 return PROTO_OK;
         case DL_ERR_INVALID_ARG:    return ERR_INVALID_ARGUMENT;
         case DL_ERR_UNSUPPORTED:    return ERR_UNSUPPORTED_COMMAND;
-        case DL_ERR_INVALID_STATE:  return ERR_INVALID_ARGUMENT;
+        case DL_ERR_INVALID_STATE:  return ERR_INVALID_STATE;
         case DL_ERR_INTERNAL:
         default:                    return ERR_INTERNAL_ERROR;
     }

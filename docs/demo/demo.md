@@ -221,8 +221,8 @@ cat logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
 2. **Nhập tham số sai ràng buộc:**
    * `Log in` (`123456`) vào `DEV-I01`.
    * Vào `SET_PARAM` nhập `HMIN` = `90` (lớn hơn `HMAX` = `70`), hoặc `WATER_DURATION_SEC` = `-5` $\rightarrow$ client chặn trước khi gửi và báo `Invalid value or current thresholds unavailable.`; gọi `GET_INFO` thấy cấu hình hợp lệ cũ được giữ nguyên. Server cũng tự kiểm tra lại các ràng buộc này (`ERROR|...|INVALID_ARGUMENT|...`).
-3. **Gửi lệnh điều khiển trực tiếp khi đang tắt nguồn:**
-   * Đặt `CONTROL` `POWER=OFF`, sau đó gửi `MANUAL` `PUMP_ON` $\rightarrow$ server từ chối, client hiện `INVALID_ARGUMENT: Invalid state`.
+3. **Gửi lệnh điều khiển trực tiếp khi đang tắt nguồn (`INVALID_STATE`):**
+   * Đặt `CONTROL` `POWER=OFF`, sau đó gửi `MANUAL` `PUMP_ON` $\rightarrow$ server từ chối, client hiện `INVALID_STATE: Invalid state`.
 4. **Hai Client cùng kết nối vào 1 thiết bị (`DEVICE_BUSY`):**
    * Giữ phiên đăng nhập đang mở ở **Terminal 2**.
    * Mở **Terminal 3**, chạy `./garden_client` thứ hai ở cùng thư mục, chọn vườn đã lưu (`2`), vào `5` $\rightarrow$ `DEV-I01` và bấm `1. Log in` với mật khẩu đúng `123456` $\rightarrow$ server trả `ERROR|0|DEVICE_BUSY|...`, client hiện `Device busy` và socket của Terminal 3 bị đóng; phiên ở Terminal 2 vẫn hoạt động bình thường.
