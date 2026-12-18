@@ -80,7 +80,11 @@ static void configure(ClientSession *session, DeviceType type)
         printf("%zu. %s\n", i + 1, keys[i]);
     }
     int choice;
-    if (cli_choose("Parameter (0 back): ", (int)count, &choice) != 1 || !choice) {
+    int status = cli_choose("Parameter (0 back): ", (int)count, &choice);
+    if (status == 0) {
+        puts("Invalid choice.");
+    }
+    if (status != 1 || !choice) {
         return;
     }
     const char *key = keys[choice - 1];

@@ -711,7 +711,7 @@ static void test_individual_humidity_thresholds(void)
     Device *dev = add_device("I1", "IRRIGATION");
     start();
     login(1);
-    enter("5", "1", "70", "5", "2", "30", "5", "1", "40", "5", "2", "80", "0");
+    enter("5", "9", "5", "1", "70", "5", "2", "30", "5", "1", "40", "5", "2", "80", "0");
     finish();
     char updates[1024] = "";
     for (int i = 0; i < dev->command_count; ++i) {
@@ -722,6 +722,7 @@ static void test_individual_humidity_thresholds(void)
         }
     }
     CHECK(!strcmp(updates, "HMIN=40;HMAX=80;"));
+    CHECK(count_text(read_file(client->log), "Invalid choice.") == 1);
 }
 
 /* ------------------------------------------------------------ sensor relay */
@@ -993,8 +994,10 @@ static void test_add_scans_first_and_explains_refusals(void)
     /* Nothing was scanned yet, so 4 has to scan by itself. */
     enter("4");
     respond(udp, replies);
-    enter("1", "4", "1", "4", "2");
+    enter("99", "4", "-1", "4", "1", "4", "1", "4", "2", "2", "7");
     const char *output = finish();
+    CHECK(count_text(output, "Invalid choice. Enter 1-2, or 0 to go back.") == 2);
+    CHECK(strstr(output, "Invalid choice. Enter 1-1, or 0 to go back."));
     CHECK(count_text(output, "Garden saved.") == 1);
     CHECK(strstr(output, "Garden: Demo (1 device(s))"));
     CHECK(strstr(output, "S1 is already in garden Demo."));

@@ -85,7 +85,11 @@ static int select_device(const DeviceRecord *records, int count)
     }
     list_devices(records, count);
     int choice;
-    return cli_choose("Device (0 back): ", count, &choice) == 1 ? choice - 1 : -1;
+    int status = cli_choose("Device (0 back): ", count, &choice);
+    if (status == 0) {
+        printf("Invalid choice. Enter 1-%d, or 0 to go back.\n", count);
+    }
+    return status == 1 ? choice - 1 : -1;
 }
 
 static void select_garden(Controller *app)
@@ -99,7 +103,11 @@ static void select_garden(Controller *app)
                app->gardens.gardens[i].garden_name);
     }
     int choice;
-    if (cli_choose("Garden (0 back): ", (int)app->gardens.garden_count, &choice) == 1 && choice) {
+    int status = cli_choose("Garden (0 back): ", (int)app->gardens.garden_count, &choice);
+    if (status == 0) {
+        printf("Invalid choice. Enter 1-%zu, or 0 to go back.\n", app->gardens.garden_count);
+    }
+    if (status == 1 && choice) {
         app->selected = choice - 1;
         const Garden *garden = &app->gardens.gardens[app->selected];
         list_devices(garden->devices, (int)garden->device_count);
