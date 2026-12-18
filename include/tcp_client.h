@@ -45,6 +45,8 @@ typedef struct {
     char device_id[MAX_DEVICE_ID_LEN];
     DeviceType type;
     char token[MAX_TOKEN_LEN];
+    /* Password the device accepted for this session; cleared when it ends. */
+    char password[MAX_PASSWORD_LEN];
     unsigned int next_request_id;
     unsigned long generation;
     time_t last_request;
@@ -61,6 +63,8 @@ ClientStatus client_try_request(ClientSession *session, const ClientCommand *com
                                 ClientReply *reply);
 int client_is_connected(ClientSession *session);
 unsigned long client_generation(ClientSession *session);
+/* 1 if password is the one this session logged in with. The device still checks it. */
+int client_password_matches(ClientSession *session, const char *password);
 void disconnect_device(ClientSession *session);
 void client_clear_secret(void *buffer, size_t size);
 

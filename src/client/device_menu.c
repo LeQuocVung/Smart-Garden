@@ -34,13 +34,19 @@ static int read_password(const char *prompt, char *text, size_t capacity)
 static void change_password(ClientSession *session)
 {
     char old[MAX_PASSWORD_LEN], replacement[MAX_PASSWORD_LEN], confirm[MAX_PASSWORD_LEN];
-    if (read_password("Current password: ", old, sizeof old) &&
-        read_password("New password: ", replacement, sizeof replacement) &&
-        read_password("Confirm: ", confirm, sizeof confirm) && !strcmp(replacement, confirm)) {
+    if (!read_password("Current password: ", old, sizeof old)) {
+        puts("Password entry cancelled.");
+    } else if (!client_password_matches(session, old)) {
+        /* Ask for the new password only after the current one is right. */
+        puts("Wrong current password.");
+    } else if (!read_password("New password: ", replacement, sizeof replacement) ||
+               !read_password("Confirm: ", confirm, sizeof confirm)) {
+        puts("Password entry cancelled.");
+    } else if (strcmp(replacement, confirm)) {
+        puts("Confirmation differs from the new password.");
+    } else {
         ClientCommand command = {CLIENT_CHANGE_PASSWORD, old, replacement};
         show_command_result(session, &command);
-    } else {
-        puts("Password entry cancelled or confirmation differs.");
     }
     client_clear_secret(old, sizeof old);
     client_clear_secret(replacement, sizeof replacement);

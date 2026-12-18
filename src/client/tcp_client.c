@@ -28,6 +28,7 @@ static void close_session(ClientSession *session)
         session->fd = -1;
     }
     client_clear_secret(session->token, sizeof session->token);
+    client_clear_secret(session->password, sizeof session->password);
     session->next_request_id = 0;
     session->last_request = 0;
 }
@@ -244,6 +245,9 @@ ClientStatus client_authenticate(ClientSession *session, const DeviceRecord *dev
         if (status == CLIENT_OK) {
             status = read_auth(session, device, response);
         }
+        if (status == CLIENT_OK) {
+            strcpy(session->password, password);
+        }
         client_clear_secret(response, sizeof response);
     }
     if (status != CLIENT_OK) {
@@ -252,6 +256,20 @@ ClientStatus client_authenticate(ClientSession *session, const DeviceRecord *dev
     pthread_mutex_unlock(&session->mutex);
     client_clear_secret(request, sizeof request);
     return status;
+}
+
+int client_password_matches(ClientSession *session, const char *password)
+{
+    pthread_mutex_lock(&session->mutex);
+    /* Compare every byte so the time taken does not hint at the password. */
+    unsigned char difference = session->fd < 0;
+    size_t length = strnlen(password, sizeof session->password);
+    difference |= length == sizeof session->password;
+    for (size_t i = 0; i < sizeof session->password; ++i) {
+        difference |= (unsigned char)(session->password[i] ^ (i < length ? password[i] : 0));
+    }
+    pthread_mutex_unlock(&session->mutex);
+    return difference == 0;
 }
 
 static int format_command(const ClientSession *session, const ClientCommand *command, char *request,

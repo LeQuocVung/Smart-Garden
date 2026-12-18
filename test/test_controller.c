@@ -543,9 +543,14 @@ static void test_auth_commands_password_and_relogin(void)
     start();
     login_with(1, "wrong");
     enter("1", "demo", "2", "3", "4", "7", "1", "5", "1", "35");
+    /* A wrong current password is refused before the new one is asked for. */
+    enter("6", "nope", "6", "demo", "changed", "other");
     enter("6", "demo", "changed", "changed", "1", "demo", "1", "changed", "2", "0");
     const char *output = finish();
     CHECK(count_text(output, "Login rejected") == 2);
+    CHECK(count_text(output, "Wrong current password.") == 1);
+    CHECK(count_text(output, "New password: ") == 2);
+    CHECK(strstr(output, "Confirmation differs from the new password."));
     CHECK(strstr(output, "PASSWORD_CHANGED"));
     CHECK(!strstr(output, dev->token));
     check_ops(dev, "GET_INFO CONTROL CONTROL MANUAL SET_PARAM CHANGE_PASSWORD GET_INFO");
