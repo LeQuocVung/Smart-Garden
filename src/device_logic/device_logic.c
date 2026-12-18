@@ -105,24 +105,11 @@ int device_logic_set_power(int enabled) {
     return 0;
 }
 
-// Kenh fixture ung voi key, -1 neu key khong phai fixture
-static int fixture_channel(const char *key) {
-    if (strcmp(key, SENSOR_KEY_FIXTURE_HUMIDITY) == 0) return SENSOR_FIXTURE_HUMIDITY;
-    if (strcmp(key, SENSOR_KEY_FIXTURE_N) == 0) return SENSOR_FIXTURE_N;
-    if (strcmp(key, SENSOR_KEY_FIXTURE_P) == 0) return SENSOR_FIXTURE_P;
-    if (strcmp(key, SENSOR_KEY_FIXTURE_K) == 0) return SENSOR_FIXTURE_K;
-    return -1;
-}
-
-// Gia tri khoi dong cua Sensor: HUMIDITY, N, P, K va fixture demo
-// (FIXTURE_HUMIDITY=25,75, FIXTURE_N=15,30, FIXTURE_P, FIXTURE_K)
+// Gia tri khoi dong cua Sensor: HUMIDITY, N, P, K va FIXTURE_HUMIDITY=25,75
 static int sensor_startup_param(const char *key, const char *value) {
     SensorData data;
     double v;
-    int channel = fixture_channel(key);
-    if (channel >= 0) {
-        double lo = channel == SENSOR_FIXTURE_HUMIDITY ? HUMIDITY_MIN_PCT : NPK_MIN_MG_KG;
-        double hi = channel == SENSOR_FIXTURE_HUMIDITY ? HUMIDITY_MAX_PCT : NPK_MAX_MG_KG;
+    if (strcmp(key, SENSOR_KEY_FIXTURE_HUMIDITY) == 0) {
         double values[SENSOR_MAX_FIXTURE];
         int count = 0;
         char buf[256];
@@ -134,12 +121,12 @@ static int sensor_startup_param(const char *key, const char *value) {
         if (len == 0 || buf[0] == ',' || buf[len - 1] == ',' || strstr(buf, ",,")) return DL_ERR_INVALID_ARG;
         for (char *tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
             if (count >= SENSOR_MAX_FIXTURE ||
-                parse_double_range(tok, lo, hi, &values[count]) != 0) {
+                parse_double_range(tok, HUMIDITY_MIN_PCT, HUMIDITY_MAX_PCT, &values[count]) != 0) {
                 return DL_ERR_INVALID_ARG;
             }
             count++;
         }
-        return sensor_set_fixture((SensorFixtureChannel)channel, values, count) == 0 ? DL_OK : DL_ERR_INVALID_ARG;
+        return sensor_set_fixture_humidity(values, count) == 0 ? DL_OK : DL_ERR_INVALID_ARG;
     }
 
     int is_h = strcmp(key, SENSOR_KEY_HUMIDITY) == 0;
