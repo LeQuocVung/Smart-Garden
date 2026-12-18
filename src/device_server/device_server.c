@@ -185,6 +185,7 @@ static void handle_client(int client_fd, void *userdata) {
         parser_get_cmd(parts[0], &cmd) != PROTO_OK || cmd != CMD_TYPE_HELLO) {
         snprintf(resp_buf, sizeof(resp_buf), "%s|0|%s|Expected HELLO",
                  RESP_ERROR, ERR_STR_BAD_FORMAT);
+        log_event(srv->cfg.device_id, "TCP", "HELLO", "BAD_FORMAT_EXPECTED_HELLO");
         framing_set_io_timeout(client_fd, IO_TIMEOUT_SEC);
         send_frame(client_fd, resp_buf);
         close(client_fd);
@@ -194,6 +195,7 @@ static void handle_client(int client_fd, void *userdata) {
     ProtocolErrorCode hrc = parser_parse_hello(parts, count, app_id, sizeof(app_id), password, sizeof(password));
     if (hrc == ERR_UNSUPPORTED_VERSION) {
         snprintf(resp_buf, sizeof(resp_buf), "%s|0|%s|Unsupported protocol version", RESP_ERROR, ERR_STR_UNSUPPORTED_VERSION);
+        log_event(srv->cfg.device_id, "TCP", "HELLO", ERR_STR_UNSUPPORTED_VERSION);
         framing_set_io_timeout(client_fd, IO_TIMEOUT_SEC);
         send_frame(client_fd, resp_buf);
         close(client_fd);
@@ -201,6 +203,7 @@ static void handle_client(int client_fd, void *userdata) {
     }
     if (hrc != PROTO_OK) {
         snprintf(resp_buf, sizeof(resp_buf), "%s|0|%s|Invalid HELLO format", RESP_ERROR, ERR_STR_BAD_FORMAT);
+        log_event(srv->cfg.device_id, "TCP", "HELLO", ERR_STR_BAD_FORMAT);
         framing_set_io_timeout(client_fd, IO_TIMEOUT_SEC);
         send_frame(client_fd, resp_buf);
         close(client_fd);
