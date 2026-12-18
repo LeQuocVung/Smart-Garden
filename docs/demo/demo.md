@@ -66,19 +66,22 @@ Mọi menu đều chọn bằng số, bắt đầu từ `1`, và `0` để quay 
    ```bash
    make
    ```
-2. Dừng mọi tiến trình thiết bị cũ nếu còn chạy, xóa tham số và mật khẩu đã lưu của lần demo trước, đảm bảo thư mục `logs/` tồn tại:
-   ```bash
-   pkill -f device_simulator || true
-   rm -rf data/devices
-   mkdir -p logs
-   ```
-3. Mở `./garden_client`: nếu vẫn còn các khu vườn lưu từ lần chạy trước, chọn `2. Select garden` $\rightarrow$ `8. Delete garden` để xóa sạch trước khi chạy Kịch bản 1 (một thiết bị chỉ thuộc một vườn, nên nếu còn vườn cũ thì khi thêm lại client báo `DEV-... is already in garden ...`).
+2. Mỗi kịch bản đều bắt đầu bằng **Bước 0: Dọn dữ liệu của kịch bản trước**. Chạy đúng bước đó trước khi khởi động thiết bị, để không dính vườn, mật khẩu, tham số hay log của lần chạy trước.
 
 ---
 
 ## Kịch bản 1: Demo 1 cảm biến (`DEV-S01`) — Xác thực, Cấu hình & Đổi mật khẩu
 
 **Mục tiêu:** Kiểm tra toàn bộ vòng đời kết nối 1 thiết bị: quét UDP, tạo/đổi tên vườn, thêm thiết bị, xác thực mật khẩu sai/đúng, xem thông tin khởi tạo, bật/tắt nguồn, cập nhật tham số, đổi mật khẩu và kiểm tra file log.
+
+### Bước 0: Dọn dữ liệu của kịch bản trước
+Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
+```bash
+pkill -f device_simulator || true
+rm -rf data/devices data/gardens.dat logs/*.log
+mkdir -p logs
+```
+Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Khởi chạy 1 cảm biến (Terminal 1)
 ```bash
@@ -113,7 +116,10 @@ Mọi menu đều chọn bằng số, bắt đầu từ `1`, và `0` để quay 
    * **Kết quả mong đợi:** Trạng thái `POWER` thay đổi tương ứng (`ON`/`OFF`).
 6. Nhập `5` (**Configure**, lệnh `SET_PARAM`) $\rightarrow$ chọn `SAMPLE_INTERVAL_MIN` $\rightarrow$ nhập `2`, sau đó nhập `2. Info`:
    * **Kết quả mong đợi:** Xác nhận `SAMPLE_INTERVAL_MIN=2`.
-7. Nhập `6` (**Change password**, lệnh `CHANGE_PASSWORD`) $\rightarrow$ nhập mật khẩu cũ `123456` $\rightarrow$ nhập mật khẩu mới `654321` $\rightarrow$ nhập lại `654321` để xác nhận:
+7. Nhập `6` (**Change password**, lệnh `CHANGE_PASSWORD`). Client hỏi mật khẩu hiện tại trước và **kiểm tra ngay**, đúng thì mới hỏi mật khẩu mới:
+   * Thử nhập sai `111111` tại `Current password:` $\rightarrow$ client hiện ngay `Wrong current password.` và **không hỏi mật khẩu mới**, thiết bị vẫn `connected`.
+   * Nhập lại `6` $\rightarrow$ `Current password:` nhập `123456` $\rightarrow$ `New password:` nhập `654321` $\rightarrow$ `Confirm:` nhập `654321`.
+   * Nếu ô `Confirm:` gõ khác mật khẩu mới, client hiện `Confirmation differs from the new password.` và không đổi gì.
    * **Kết quả mong đợi:** Server trả `PASSWORD_CHANGED` và ngắt phiên cũ; thiết bị chuyển về `offline`.
 8. Nhập `1. Log in` đăng nhập lại bằng mật khẩu cũ `123456` (**bị từ chối**), sau đó nhập `1. Log in` với mật khẩu mới `654321` (**đăng nhập thành công**).
 9. Thoát về menu chính (`0`), thoát client (`0`), kiểm tra file log tại Terminal 1:
@@ -124,16 +130,22 @@ Mọi menu đều chọn bằng số, bắt đầu từ `1`, và `0` để quay 
 10. **Mật khẩu mới còn hiệu lực sau khi khởi động lại:** **ở Terminal 1 chạy lại đúng lệnh ở Bước 1 trước**, rồi mới mở `./garden_client`, chọn vườn (`2`), vào `5` $\rightarrow$ `DEV-S01` và nhập `1. Log in`:
     * **Kết quả mong đợi:** `123456` bị từ chối (`Login rejected: wrong password`), `654321` đăng nhập thành công.
     * Nếu cả hai mật khẩu đều hiện `Cannot connect...` thì thiết bị chưa chạy lại hoặc đã đổi địa chỉ: kiểm tra Terminal 1, rồi nhập `3` (**Scan devices**) để client tự cập nhật địa chỉ.
-11. Thoát client, dừng Terminal 1 và xóa mật khẩu đã lưu để các kịch bản sau dùng lại `123456`:
-    ```bash
-    rm -rf data/devices
-    ```
+11. Thoát client và dừng Terminal 1. Mật khẩu `654321` vẫn được lưu; Bước 0 của kịch bản sau sẽ xóa nó để các thiết bị dùng lại `123456`.
 
 ---
 
 ## Kịch bản 2: Demo đủ 4 loại thiết bị (Sensor, Irrigation, Fertilizer, Light)
 
 **Mục tiêu:** Demo đầy đủ 4 loại thiết bị hoạt động đồng thời: lấy thông tin (`GET_INFO`), thiết lập thông số đặc thù (`SET_PARAM`) cho tưới nước, bón phân, đèn quang hợp và điều khiển trực tiếp (`MANUAL`) bên cạnh cơ chế lập lịch.
+
+### Bước 0: Dọn dữ liệu của kịch bản trước
+Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
+```bash
+pkill -f device_simulator || true
+rm -rf data/devices data/gardens.dat logs/*.log
+mkdir -p logs
+```
+Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Mở 4 terminal chạy đồng thời 4 loại thiết bị
 * **Terminal 1 (Sensor — cổng `41001`):**
@@ -154,7 +166,7 @@ Mọi menu đều chọn bằng số, bắt đầu từ `1`, và `0` để quay 
   ```
 
 ### Bước 2: Quét và thêm đủ 4 thiết bị vào cùng 1 vườn (Terminal 5)
-1. Mở `./garden_client` (xóa vườn cũ nếu còn), nhập `3` (**Scan devices**) $\rightarrow$ phát hiện đủ **4 thiết bị** (`DEV-S01`, `DEV-I01`, `DEV-F01`, `DEV-L01`).
+1. Mở `./garden_client`, nhập `3` (**Scan devices**) $\rightarrow$ phát hiện đủ **4 thiết bị** (`DEV-S01`, `DEV-I01`, `DEV-F01`, `DEV-L01`).
 2. Nhập `1` (**Create garden**) $\rightarrow$ đặt tên `vuon-tu-dong`.
 3. Lần lượt dùng `4` (**Add discovered device**) để thêm cả 4 thiết bị vào `vuon-tu-dong`.
 4. Nhập `5` (**Manage garden device**) $\rightarrow$ kiểm tra danh sách hiển thị đủ 4 thiết bị.
@@ -212,6 +224,15 @@ cat logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
 
 **Mục tiêu:** Chứng minh khả năng chạy nhiều thiết bị cùng loại (`SENSOR`) với ID và cổng TCP cá nhân, cơ chế lọc trùng `device_id` khi quét UDP và nghiệp vụ quản lý nhiều vườn cây.
 
+### Bước 0: Dọn dữ liệu của kịch bản trước
+Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
+```bash
+pkill -f device_simulator || true
+rm -rf data/devices data/gardens.dat logs/*.log
+mkdir -p logs
+```
+Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
+
 ### Bước 1: Mở 5 terminal chạy 5 cảm biến (4 ID riêng + 1 tiến trình trùng `DEV-S01` ở port `41008`)
 * **Terminal 1:** `./device_simulator SENSOR DEV-S01 41001 Sensor-1 123456`
 * **Terminal 2:** `./device_simulator SENSOR DEV-S02 41005 Sensor-2 123456`
@@ -230,13 +251,22 @@ cat logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
    * **Kết quả mong đợi:** Client từ chối vì mỗi vườn chỉ được phép có tối đa 1 Sensor: `This garden already has a sensor. Each garden can have only one.`
 4. Tạo `vuon-B` (`1`), thêm `DEV-S02` (`4` $\rightarrow$ chọn mục `DEV-S02`) $\rightarrow$ `Garden saved.`.
 5. Dùng `2` (**Select garden**) chuyển về `vuon-A`, dùng `7` (**Remove device**) gỡ `DEV-S01` khỏi `vuon-A`, sau đó tạo `vuon-C` (`1`) và thêm lại `DEV-S01` (`4`) thành công.
-6. Dừng cả 5 tiến trình (`Ctrl+C`) và xóa các vườn test bằng `8` (**Delete garden**) nếu cần.
+6. Thoát client (`0`) và dừng cả 5 tiến trình (`Ctrl+C`).
 
 ---
 
 ## Kịch bản 4: Kiểm thử lỗi do Client nhập/gửi sai (Server vẫn xử lý an toàn)
 
 **Mục tiêu:** Kiểm tra khả năng phòng thủ của server và client khi người dùng nhập sai chỉ số, vi phạm ràng buộc tham số, sai trạng thái thiết bị, tranh chấp phiên điều khiển (`DEVICE_BUSY`) hoặc gửi gói tin sai chuẩn giao thức.
+
+### Bước 0: Dọn dữ liệu của kịch bản trước
+Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
+```bash
+pkill -f device_simulator || true
+rm -rf data/devices data/gardens.dat logs/*.log
+mkdir -p logs
+```
+Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Khởi chạy 1 thiết bị kiểm thử (Terminal 1)
 ```bash
@@ -246,29 +276,72 @@ cat logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
 ### Bước 2: Thao tác nhập sai trên `garden_client` (Terminal 2)
 Mở `./garden_client`, nhập `1` tạo vườn `vuon-test` (hoặc `2` chọn vườn có sẵn), rồi nhập `4` (**Add discovered device**): nếu chưa quét, client tự quét.
 
-1. **Nhập sai số thứ tự trên menu:** Tại danh sách của `4` (chỉ có 1 thiết bị), nhập `99` hoặc `-1` $\rightarrow$ client từ chối nhẹ nhàng, không crash. Nhập lại `4` $\rightarrow$ `1` $\rightarrow$ `Garden saved.`, dòng đầu menu hiện `Garden: vuon-test (1 device(s))`.
+1. **Nhập sai số thứ tự trên menu:** Tại danh sách của `4` (chỉ có 1 thiết bị), nhập `99` hoặc `-1` $\rightarrow$ client báo `Invalid choice. Enter 1-1, or 0 to go back.`, không thêm gì và không crash. Nhập lại `4` $\rightarrow$ `1` $\rightarrow$ `Garden saved.`, dòng đầu menu hiện `Garden: vuon-test (1 device(s))`.
 2. **Nhập tham số sai ràng buộc:**
    * Nhập `5` $\rightarrow$ `DEV-I01` $\rightarrow$ `1. Log in` (`123456`).
    * Nhập `5. Configure`, đặt `HMIN` = `90` (lớn hơn `HMAX` = `70`), hoặc `WATER_DURATION_SEC` = `-5` $\rightarrow$ client chặn trước khi gửi và báo `Invalid value or current thresholds unavailable.`; nhập `2. Info` thấy cấu hình hợp lệ cũ được giữ nguyên. Server cũng tự kiểm tra lại các ràng buộc này (`ERROR|...|INVALID_ARGUMENT|...`).
 3. **Gửi lệnh điều khiển trực tiếp khi đang tắt nguồn (`INVALID_STATE`):**
    * Nhập `4. Power off` tắt nguồn, sau đó `7. Manual control` $\rightarrow$ `1. On` $\rightarrow$ server từ chối, client hiện `INVALID_STATE: Power is off, turn it on first`.
-4. **Hai Client cùng kết nối vào 1 thiết bị (`DEVICE_BUSY`):**
-   * Giữ phiên đăng nhập đang mở ở **Terminal 2**.
-   * Mở **Terminal 3**, chạy `./garden_client` thứ hai ở cùng thư mục, chọn vườn đã lưu (`2`), vào `5` $\rightarrow$ `DEV-I01` và nhập `1. Log in` với mật khẩu đúng `123456` $\rightarrow$ server trả `ERROR|0|DEVICE_BUSY|...`, client hiện `Device busy: another controller is logged in` và socket của Terminal 3 bị đóng; phiên ở Terminal 2 vẫn hoạt động bình thường.
-   * Hai client ở cùng thư mục dùng chung danh sách vườn: thêm thiết bị ở client này thì client kia tự nạp lại ở lần bấm phím tiếp theo (`Garden list changed by another controller, reloaded.`) và không ghi đè lên nhau.
+4. **Hai client cùng điều khiển 1 thiết bị (`DEVICE_BUSY`):** mỗi thiết bị chỉ cho một client đăng nhập tại một thời điểm.
+   1. Ở **Terminal 2**, giữ nguyên `DEV-I01` đang `connected` (không nhập `1`, vì `1` lúc này là Disconnect). Nhập `3` (**Power on**) để bật lại nguồn sau mục 3.
+   2. Mở **Terminal 3** ở cùng thư mục dự án và chạy client thứ hai:
+      ```bash
+      ./garden_client
+      ```
+   3. Nhập `2` (**Select garden**) $\rightarrow$ `1` (`vuon-test`). Client in thiết bị của vườn:
+      ```text
+      1. DEV-I01  IRRIGATION  Irrigation-Test  <IP>:41002
+      ```
+      và dòng đầu menu là `Garden: vuon-test (1 device(s))`, vì hai client dùng chung danh sách vườn trong `data/gardens.dat`.
+   4. Nhập `5` (**Manage garden device**) $\rightarrow$ `1` (`DEV-I01`) $\rightarrow$ `1` (**Log in**) $\rightarrow$ mật khẩu đúng `123456`.
+      * **Kết quả mong đợi:** client hiện `Device busy: another controller is logged in`, thiết bị vẫn `offline` ở Terminal 3. Server đã trả `ERROR|0|DEVICE_BUSY|Device already has an active session!` rồi đóng kết nối của Terminal 3.
+   5. Quay lại **Terminal 2**, nhập `2` (**Info**) $\rightarrow$ vẫn hiện thông tin `DEV-I01`: phiên của client thứ nhất không bị ảnh hưởng.
+   6. **Hai client không ghi đè vườn của nhau:** ở **Terminal 3** nhập `0` về menu vườn $\rightarrow$ `1` (**Create garden**) $\rightarrow$ đặt tên `vuon-phu` $\rightarrow$ thấy `Garden saved.`. Ở **Terminal 2** nhập `0` về menu vườn $\rightarrow$ `2` (**Select garden**):
+      ```text
+      Garden list changed by another controller, reloaded.
+      1. G001  vuon-test
+      2. G002  vuon-phu
+      ```
+      Nhập `1` để chọn lại `vuon-test`. `DEV-I01` vẫn còn trong vườn và vẫn `connected`.
+   7. Ở **Terminal 3** nhập `0` để thoát client thứ hai.
+   8. Kiểm tra log ở một terminal bất kỳ:
+      ```bash
+      grep HELLO logs/DEV-I01.log
+      ```
+      * **Kết quả mong đợi:** một dòng `HELLO | AUTH | AUTH_OK` của Terminal 2 và một dòng `HELLO | AUTH | DEVICE_BUSY` của Terminal 3 (không ghi mật khẩu).
 
 ### Bước 3: Gửi frame TCP sai chuẩn giao thức trực tiếp tới Server (Terminal 3)
-```bash
-make bad_frames
-./bad_frames 127.0.0.1 41002
-```
-Chương trình C này (`test/bad_frames.c`) gửi lần lượt lệnh trước `HELLO`, sai phiên bản giao thức và frame vượt 4096 byte:
-```text
-1. Gui lenh truoc HELLO: ERROR|0|BAD_FORMAT|...
-2. Sai protocol version: ERROR|0|UNSUPPORTED_VERSION|...
-3. Frame vuot qua 4096 bytes: <server dong ket noi>
-```
-* **Kết quả mong đợi:** Server trả mã lỗi chuẩn (`BAD_FORMAT`, `UNSUPPORTED_VERSION`) hoặc đóng kết nối an toàn khi kích thước frame vượt ngưỡng, ghi nhận vào log và tiến trình thiết bị ở Terminal 1 vẫn chạy ổn định.
+Bước này dùng chương trình C `test/bad_frames.c`, đóng vai một client viết sai giao thức. Nó tự mở kết nối TCP mới tới thiết bị, nên phiên của client ở Terminal 2 vẫn giữ nguyên.
+
+1. Ở **Terminal 3** (đã thoát client thứ hai ở mục 2.4), build công cụ:
+   ```bash
+   make bad_frames
+   ```
+2. Gửi 3 frame sai tới `DEV-I01` (IP `127.0.0.1`, cổng `41002`):
+   ```bash
+   ./bad_frames 127.0.0.1 41002
+   ```
+   * **Kết quả mong đợi** (in đúng 3 dòng):
+     ```text
+     1. Gui lenh truoc HELLO: ERROR|0|BAD_FORMAT|Expected HELLO
+     2. Sai protocol version: ERROR|0|UNSUPPORTED_VERSION|Unsupported protocol version
+     3. Frame vuot qua 4096 bytes: <server dong ket noi>
+     ```
+   * Dòng 1: gửi `GET_INFO|2|FAKE_TOKEN` khi chưa đăng nhập. Server trả `BAD_FORMAT` vì lệnh đầu tiên của mỗi kết nối phải là `HELLO`, rồi đóng kết nối.
+   * Dòng 2: gửi `HELLO|99|APP-TEST|123456` với phiên bản giao thức `99`. Server trả `UNSUPPORTED_VERSION` (chỉ hỗ trợ phiên bản `1`), rồi đóng kết nối.
+   * Dòng 3: gửi phần đầu frame báo dài 999999 byte, vượt giới hạn 4096 byte. Server không trả lời mà đóng kết nối ngay, không cố đọc dữ liệu lớn.
+3. Kiểm tra log ghi nhận cả 3 lần:
+   ```bash
+   tail -n 4 logs/DEV-I01.log
+   ```
+   * **Kết quả mong đợi:**
+     ```text
+     ... | DEV-I01 | HELLO | TCP | BAD_FORMAT_EXPECTED_HELLO
+     ... | DEV-I01 | HELLO | TCP | UNSUPPORTED_VERSION
+     ... | DEV-I01 | HELLO_RECV | TCP | FAIL
+     ```
+4. Kiểm tra thiết bị vẫn chạy ổn định: Terminal 1 không báo lỗi và không thoát; ở **Terminal 2** nhập `2` (**Info**) vẫn nhận thông tin `DEV-I01` bình thường.
+5. Kết thúc: Terminal 2 nhập `0` hai lần để thoát client, Terminal 1 `Ctrl+C`.
 
 ---
 
@@ -278,19 +351,27 @@ Chương trình C này (`test/bad_frames.c`) gửi lần lượt lệnh trước
 
 File `config/sensor_demo.conf` đặt T = 1 phút, N=15, P=10, K=20 và độ ẩm 25% ở mẫu đầu, 75% từ mẫu thứ hai. Máy tưới và máy bón có sẵn `AUTO_ENABLED=ON`, `SENSOR_SOURCE_ID=DEV-S01`.
 
-### Bước 1: Khởi chạy 4 thiết bị và theo dõi log
-Xóa tham số đã lưu của lần demo trước (nếu còn, chúng được ưu tiên hơn file cấu hình):
+### Bước 0: Dọn dữ liệu của kịch bản trước
+Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
 ```bash
-rm -rf data/devices logs/*.log
+pkill -f device_simulator || true
+rm -rf data/devices data/gardens.dat logs/*.log
+mkdir -p logs
 ```
+Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
+
+### Bước 1: Khởi chạy 4 thiết bị và theo dõi log
+Tham số đã lưu ở `data/devices/` được ưu tiên hơn file cấu hình, nên nhớ chạy Bước 0 trước.
+
 * **Terminal 1:** `./device_simulator config/sensor_demo.conf`
 * **Terminal 2:** `./device_simulator config/irrigation.conf`
 * **Terminal 3:** `./device_simulator config/fertilizer.conf`
 * **Terminal 4:** `./device_simulator config/light.conf`
 * **Terminal 5 (xem log trực tiếp):**
   ```bash
-  tail -F logs/DEV-S01.log logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
+  tail -F ---disable-inotify -s 1 logs/DEV-S01.log logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
   ```
+  Thêm `---disable-inotify -s 1` (ba dấu gạch) để `tail` tự đọc lại file mỗi giây. Nếu dự án nằm trên ổ Windows (`/mnt/c/...`), `tail -F` thường **không hiện dòng mới** vì WSL không báo thay đổi file trên ổ đó, dù thiết bị vẫn ghi log đúng lúc. Có thể chạy lệnh này trước khi khởi động thiết bị; khi file log xuất hiện, `tail` báo `has appeared` rồi theo dõi tiếp.
 
 ### Bước 2: Thêm thiết bị, đặt lịch đèn và bật nguồn (Terminal 6)
 Mở `./garden_client`, quét (`3`), tạo vườn `vuon-auto` (`1`), thêm cả 4 thiết bị (`4`). Sau đó vào `5` và làm **đúng thứ tự** dưới đây. Sau mỗi thiết bị nhập `0` để quay ra, **không nhập `1` (Disconnect)**, vì client chỉ chuyển số liệu cảm biến khi các thiết bị còn kết nối.
