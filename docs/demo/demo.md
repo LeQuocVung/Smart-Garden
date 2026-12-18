@@ -62,11 +62,7 @@ Mọi menu đều chọn bằng số, bắt đầu từ `1`, và `0` để quay 
 
 ### 0.4. Build và dọn dẹp trạng thái cũ trước khi bắt đầu Demo
 
-1. Build cả hai chương trình:
-   ```bash
-   make
-   ```
-2. Mỗi kịch bản đều bắt đầu bằng **Bước 0: Dọn dữ liệu của kịch bản trước**. Chạy đúng bước đó trước khi khởi động thiết bị, để không dính vườn, mật khẩu, tham số hay log của lần chạy trước.
+Mỗi kịch bản đều bắt đầu bằng **Bước 0: Dọn dữ liệu của kịch bản trước**. Bước này build lại chương trình bằng `make` rồi xóa vườn, mật khẩu, tham số và log của lần chạy trước. Chạy đúng bước đó trước khi khởi động thiết bị.
 
 ---
 
@@ -77,11 +73,12 @@ Mọi menu đều chọn bằng số, bắt đầu từ `1`, và `0` để quay 
 ### Bước 0: Dọn dữ liệu của kịch bản trước
 Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
 ```bash
+make
 pkill -f device_simulator || true
 rm -rf data/devices data/gardens.dat logs/*.log
 mkdir -p logs
 ```
-Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
+`make` build lại `garden_client` và `device_simulator` nếu code vừa thay đổi (ví dụ sau khi `git pull`); không build lại thì vẫn chạy chương trình cũ. Các lệnh còn lại xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Khởi chạy 1 cảm biến (Terminal 1)
 ```bash
@@ -141,11 +138,12 @@ Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật kh�
 ### Bước 0: Dọn dữ liệu của kịch bản trước
 Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
 ```bash
+make
 pkill -f device_simulator || true
 rm -rf data/devices data/gardens.dat logs/*.log
 mkdir -p logs
 ```
-Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
+`make` build lại `garden_client` và `device_simulator` nếu code vừa thay đổi (ví dụ sau khi `git pull`); không build lại thì vẫn chạy chương trình cũ. Các lệnh còn lại xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Mở 4 terminal chạy đồng thời 4 loại thiết bị
 * **Terminal 1 (Sensor — cổng `41001`):**
@@ -227,11 +225,12 @@ cat logs/DEV-I01.log logs/DEV-F01.log logs/DEV-L01.log
 ### Bước 0: Dọn dữ liệu của kịch bản trước
 Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
 ```bash
+make
 pkill -f device_simulator || true
 rm -rf data/devices data/gardens.dat logs/*.log
 mkdir -p logs
 ```
-Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
+`make` build lại `garden_client` và `device_simulator` nếu code vừa thay đổi (ví dụ sau khi `git pull`); không build lại thì vẫn chạy chương trình cũ. Các lệnh còn lại xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Mở 5 terminal chạy 5 cảm biến (4 ID riêng + 1 tiến trình trùng `DEV-S01` ở port `41008`)
 * **Terminal 1:** `./device_simulator SENSOR DEV-S01 41001 Sensor-1 123456`
@@ -262,11 +261,12 @@ Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật kh�
 ### Bước 0: Dọn dữ liệu của kịch bản trước
 Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
 ```bash
+make
 pkill -f device_simulator || true
 rm -rf data/devices data/gardens.dat logs/*.log
 mkdir -p logs
 ```
-Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
+`make` build lại `garden_client` và `device_simulator` nếu code vừa thay đổi (ví dụ sau khi `git pull`); không build lại thì vẫn chạy chương trình cũ. Các lệnh còn lại xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Khởi chạy 1 thiết bị kiểm thử (Terminal 1)
 ```bash
@@ -349,16 +349,24 @@ Bước này dùng chương trình C `test/bad_frames.c`, đóng vai một clien
 
 **Mục tiêu:** Chứng minh hệ thống **tự** chạy theo đúng đề: cảm biến ghi dữ liệu mỗi T phút, tưới khi độ ẩm dưới `HMIN`, tưới theo giờ nếu độ ẩm không vượt `HMAX`, bón phân khi N/P/K dưới ngưỡng, đèn sáng theo lịch và trở lại lịch sau khi điều khiển tay. Thời gian khoảng 6–8 phút.
 
-File `config/sensor_demo.conf` đặt T = 1 phút, N=15, P=10, K=20 và độ ẩm 25% ở mẫu đầu, 75% từ mẫu thứ hai. Máy tưới và máy bón có sẵn `AUTO_ENABLED=ON`, `SENSOR_SOURCE_ID=DEV-S01`.
+File `config/sensor_demo.conf` đặt T = 1 phút và một kịch bản số liệu cố định cho cảm biến (`FIXTURE_HUMIDITY`, `FIXTURE_N`, `FIXTURE_P`, `FIXTURE_K`):
+
+| Mẫu | Độ ẩm | N | P | K | Ý nghĩa |
+|---|---|---|---|---|---|
+| Mẫu 1 (lúc bật nguồn) | 25 | 15 | 10 | 20 | Đất khô, thiếu dinh dưỡng: bơm và máy bón tự chạy |
+| Mẫu 2 trở đi (mỗi 1 phút) | 75 | 30 | 25 | 35 | Sau khi tưới và bón: đủ ẩm, đủ dinh dưỡng |
+
+Cảm biến là chương trình mô phỏng, không tự biết bơm hay máy bón đã chạy, nên số liệu sau khi tưới và bón được viết sẵn trong file này. Ngưỡng của máy bón là `NMIN`=20, `PMIN`=15, `KMIN`=25. Máy tưới và máy bón có sẵn `AUTO_ENABLED=ON`, `SENSOR_SOURCE_ID=DEV-S01`.
 
 ### Bước 0: Dọn dữ liệu của kịch bản trước
 Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
 ```bash
+make
 pkill -f device_simulator || true
 rm -rf data/devices data/gardens.dat logs/*.log
 mkdir -p logs
 ```
-Lệnh này xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
+`make` build lại `garden_client` và `device_simulator` nếu code vừa thay đổi (ví dụ sau khi `git pull`); không build lại thì vẫn chạy chương trình cũ. Các lệnh còn lại xóa vườn đã lưu (`data/gardens.dat`), tham số và mật khẩu đã đổi của thiết bị (`data/devices/`) và log cũ, nên kịch bản bắt đầu như lần chạy đầu tiên. App ID trong `data/app_id.conf` được giữ lại.
 
 ### Bước 1: Khởi chạy 4 thiết bị và theo dõi log
 Tham số đã lưu ở `data/devices/` được ưu tiên hơn file cấu hình, nên nhớ chạy Bước 0 trước.
@@ -382,18 +390,29 @@ Mở `./garden_client`, quét (`3`), tạo vườn `vuon-auto` (`1`), thêm cả
 4. **`DEV-S01`:** `1. Log in` $\rightarrow$ `3. Power on` (bật cuối cùng để mẫu 25% đến khi các thiết bị khác đã sẵn sàng).
 
 ### Bước 3: Tưới theo ngưỡng `HMIN` và bón phân tự động
-Trong khoảng 5 giây sau khi bật cảm biến, Terminal 5 hiện:
-```text
-... | DEV-S01 | NEW_SAMPLE | SCHEDULER | <id>.1 H=25 N=15 P=10 K=20
-... | DEV-I01 | PUMP_ON | AUTO | HUMIDITY_LOW
-... | DEV-F01 | FERTILIZE | AUTO | STARTED mass_g=12.5
-... | DEV-F01 | FERTILIZE | TIMER | COMPLETED
-... | DEV-I01 | PUMP_OFF | TIMER | DURATION_ELAPSED
-```
-* Độ ẩm 25% < `HMIN`=30 nên bơm tự bật, chạy đủ `WATER_DURATION_SEC`=10 giây rồi tự tắt.
-* N, P, K dưới ngưỡng 20/15/25 nên máy bón tự chạy. Khối lượng phân = C × V = 2,5 g/L × 5 L = 12,5 g.
-* Sau 1 phút, `DEV-S01` ghi mẫu mới `H=75`: cảm biến lấy mẫu đúng chu kỳ T.
-* N, P, K vẫn thấp nên máy bón chạy thêm lần nữa ở các phút sau, cách nhau ít nhất 60 giây.
+1. **Mẫu 1:** trong khoảng 5 giây sau khi bật cảm biến, Terminal 5 hiện:
+   ```text
+   ... | DEV-S01 | NEW_SAMPLE | SCHEDULER | <id>.1 H=25 N=15 P=10 K=20
+   ... | DEV-I01 | SAMPLE_ACCEPTED | RELAY | <id>.1
+   ... | DEV-I01 | PUMP_ON | AUTO | HUMIDITY_LOW
+   ... | DEV-F01 | SAMPLE_ACCEPTED | RELAY | <id>.1
+   ... | DEV-F01 | FERTILIZE | AUTO | STARTED mass_g=12.5
+   ... | DEV-F01 | FERTILIZE | TIMER | COMPLETED        (5 giây sau STARTED)
+   ... | DEV-I01 | PUMP_OFF | TIMER | DURATION_ELAPSED  (10 giây sau PUMP_ON)
+   ```
+   * Độ ẩm 25% < `HMIN`=30 nên bơm tự bật, chạy đủ `WATER_DURATION_SEC`=10 giây rồi tự tắt.
+   * N, P, K đều dưới ngưỡng 20/15/25 nên máy bón tự chạy một chu kỳ 5 giây. Khối lượng phân = C × V = 2,5 g/L × 5 L = 12,5 g.
+   * **Vì sao giờ ở các dòng lệch nhau vài giây:** cảm biến không gửi thẳng cho máy tưới và máy bón. `garden_client` đọc cảm biến mỗi 5 giây (`SENSOR_POLL_INTERVAL_SEC`) rồi chuyển mẫu sang từng thiết bị, nên `SAMPLE_ACCEPTED` có thể đến sau `NEW_SAMPLE` từ 0 đến khoảng 5 giây. Mỗi thiết bị cũng có file log riêng, và `tail` in theo từng file (có dòng tiêu đề `==> logs/DEV-F01.log <==`). Vì vậy các dòng trên Terminal 5 có thể không đúng thứ tự như trên; hãy so cột giờ ở đầu dòng.
+2. **Máy bón nghỉ 60 giây giữa hai lần bón:** ngay sau `FERTILIZE | TIMER | COMPLETED`, vào `DEV-F01` $\rightarrow$ `7. Manual control` $\rightarrow$ `1. Fertilize now`. Client hiện `INVALID_STATE: Resting between cycles, try again in <N> s`. Nhập `0` để quay ra.
+3. **Mẫu 2, sau 1 phút:** Terminal 5 hiện:
+   ```text
+   ... | DEV-S01 | NEW_SAMPLE | SCHEDULER | <id>.2 H=75 N=30 P=25 K=35
+   ... | DEV-I01 | SAMPLE_ACCEPTED | RELAY | <id>.2
+   ... | DEV-F01 | SAMPLE_ACCEPTED | RELAY | <id>.2
+   ```
+   * Cảm biến lấy mẫu đúng chu kỳ T = 1 phút. Độ ẩm 75% và N, P, K đã tăng lên 30/25/35 sau lần tưới và bón đầu.
+   * N, P, K đều đạt ngưỡng nên **không có dòng `FERTILIZE` mới**. Vào `DEV-F01` $\rightarrow$ `2. Info` thấy `CURRENT_N=30`, `CURRENT_P=25`, `CURRENT_K=35`, `FERTILIZING=NO`.
+   * Độ ẩm 75% không dưới `HMIN` nên bơm cũng không tự bật.
 
 ### Bước 4: Tưới theo lịch với điều kiện `HMAX`
 Chờ `DEV-I01` nhận mẫu 75% (`2. Info` thấy `CURRENT_HUMIDITY=75`), rồi vào `DEV-I01`:
@@ -407,6 +426,8 @@ Chờ `DEV-I01` nhận mẫu 75% (`2. Info` thấy `CURRENT_HUMIDITY=75`), rồi
    ```
 
 Không dùng `7. Manual control` trên `DEV-I01` trong bước này: lệnh tay tạm dừng chế độ tự động 60 giây.
+
+Trong suốt bước này, mỗi phút cảm biến vẫn ghi một mẫu `H=75 N=30 P=25 K=35` và hai thiết bị vẫn ghi `SAMPLE_ACCEPTED`. Máy bón không bón thêm vì N, P, K đã đủ.
 
 ### Bước 5: Đèn theo lịch và điều khiển tay bên cạnh lịch
 1. Đến giờ bắt đầu đã đặt ở Bước 2, log hiện `DEV-L01 | LIGHT_ON | SCHEDULE | START_TIME`; `2. Info` trên `DEV-L01` thấy `LIGHT_STATE=ON`, `POWER_WATT=60`.
