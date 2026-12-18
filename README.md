@@ -2,6 +2,8 @@
 
 Smart Garden mô phỏng vườn gồm cảm biến, thiết bị tưới, thiết bị bón phân và đèn. `device_simulator` chạy một thiết bị mỗi tiến trình. `garden_client` quản lý vườn, tìm thiết bị qua UDP và điều khiển qua TCP.
 
+[Báo cáo và giao thức](docs/00_Bao_cao_Smart_Garden.md) · [Người 1 — Server](docs/01_Nguoi_1_Server.md) · [Người 2 — Controller](docs/02_Nguoi_2_Controller.md) · [Người 3 — Thiết bị](docs/03_Nguoi_3_Thiet_bi.md)
+
 ## Build trên Linux
 
 Cần GCC và Make. Chạy `make` ở thư mục gốc để build cả hai chương trình.
@@ -28,9 +30,17 @@ Tham số mẫu của các loại thiết bị nằm trong [`config/`](config/).
 
 ## Kiểm thử
 
+**Bộ test Device Logic xóa `data/` và `test_runtime/` trong thư mục làm việc.** Lệnh `make test` chạy trực tiếp bộ test này. Để giữ dữ liệu vườn, hãy build tại thư mục gốc và chạy bản sao trong thư mục tạm.
+
 ```sh
-make test
-make test_client
+make test_logic &&
+work_dir=$(mktemp -d) &&
+cp -R test_logic config "$work_dir/" &&
+(cd "$work_dir" && ./test_logic)
 ```
 
-`make test` chạy bộ test Device Logic. `make test_client` chạy bộ test Controller (`test/test_controller.c`, khoảng 3 phút), dùng `garden_client` đã build và các thiết bị giả lập riêng, nên hãy dừng demo đang dùng cổng UDP 37020 trước khi chạy.
+Để chạy bộ test Controller trên Linux, dừng demo đang dùng cổng UDP 37020. Bộ test dùng các thiết bị giả lập riêng và chạy khoảng 3 phút.
+
+```sh
+make test_client
+```
