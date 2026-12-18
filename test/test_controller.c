@@ -81,6 +81,8 @@ typedef struct {
     char id[32], kind[16], auth_id[32], password[64], token[80];
     char sample_id[32];
     int sample_age, port, listener;
+    /* Irrigation / fertilizer: running total reported in INFO (empty = not reported) */
+    char run_id[24], total[32];
     /* Behaviour switches */
     int reject_once, drop_ack, silent, alter_id, oversized_reply, hold_info;
     /* What the device saw. Guarded by lock, like everything the sessions touch. */
@@ -223,8 +225,16 @@ static void format_info(const Device *dev, char *info, size_t size)
 {
     if (!strcmp(dev->kind, "IRRIGATION")) {
         snprintf(info, size, "POWER=ON;HMIN=30;HMAX=70");
+        if (dev->run_id[0]) {
+            snprintf(info + strlen(info), size - strlen(info), ";RUN_ID=%s;WATERED_TOTAL_SEC=%s",
+                     dev->run_id, dev->total);
+        }
     } else if (!strcmp(dev->kind, "FERTILIZER")) {
         snprintf(info, size, "CONCENTRATION_G_PER_L=2.5;VOLUME_L=5;FERTILIZER_MASS_G=12.5");
+        if (dev->run_id[0]) {
+            snprintf(info + strlen(info), size - strlen(info), ";RUN_ID=%s;FERTILIZED_TOTAL_G=%s",
+                     dev->run_id, dev->total);
+        }
     } else {
         snprintf(info, size,
                  "POWER=ON;SENSOR_DATA_VALID=YES;HUMIDITY=32;N=1;P=2;K=3;SAMPLE_INTERVAL_MIN=5;"
@@ -535,6 +545,28 @@ static void check_ops(const Device *dev, const char *expected)
     }
 }
 
+static int count_ops(Device *dev, const char *op)
+{
+    pthread_mutex_lock(&lock);
+    int count = 0;
+    for (int i = 0; i < dev->command_count; ++i) {
+        count += !strcmp(dev->commands[i].op, op);
+    }
+    pthread_mutex_unlock(&lock);
+    return count;
+}
+
+static int has_command(Device *dev, const char *key, const char *value)
+{
+    pthread_mutex_lock(&lock);
+    int found = 0;
+    for (int i = 0; i < dev->command_count; ++i) {
+        found |= !strcmp(dev->commands[i].key, key) && !strcmp(dev->commands[i].value, value);
+    }
+    pthread_mutex_unlock(&lock);
+    return found;
+}
+
 /* ------------------------------------------------------------ session and protocol */
 
 static void test_auth_commands_password_and_relogin(void)
@@ -808,6 +840,39 @@ static void test_two_gardens_retry_complete_sample_and_skip_expired_sample(void)
     CHECK(!strcmp(feed->deliveries[1], "SB,deadbeef.1,1,2,3"));
 }
 
+/* The sensor hears once about each new amount of water and fertilizer used. */
+static void test_water_and_fertilizer_reach_the_sensor(void)
+{
+    Device *sensor = add_device("S1", "SENSOR");
+    Device *pump = add_device("I1", "IRRIGATION");
+    Device *feed = add_device("F1", "FERTILIZER");
+    strcpy(pump->run_id, "00aa");
+    strcpy(pump->total, "0");
+    strcpy(feed->run_id, "00bb");
+    strcpy(feed->total, "12.5");
+    start();
+    login(1);
+    enter("0");
+    login(2);
+    enter("0");
+    login(3);
+    enter("0");
+    WAIT_FOR(count_ops(sensor, "SET_PARAM") >= 1);
+    pause_ms(5500);
+    CHECK(count_ops(sensor, "SET_PARAM") == 1); /* nothing watered yet, 12.5 g sent once */
+    pthread_mutex_lock(&lock);
+    strcpy(pump->total, "10");
+    strcpy(feed->total, "25");
+    pthread_mutex_unlock(&lock);
+    WAIT_FOR(count_ops(sensor, "SET_PARAM") >= 3);
+    pause_ms(5500);
+    finish();
+    CHECK(count_ops(sensor, "SET_PARAM") == 3);
+    CHECK(has_command(sensor, "FERTILIZER_APPLIED", "F1,00bb,12.5"));
+    CHECK(has_command(sensor, "WATER_APPLIED", "I1,00aa,10"));
+    CHECK(has_command(sensor, "FERTILIZER_APPLIED", "F1,00bb,25"));
+}
+
 /* ------------------------------------------------------------ App ID */
 
 static void test_app_id_first_run_and_restart(void)
@@ -1046,6 +1111,7 @@ static const struct {
     CASE(lost_ack_reconnect),
     CASE(reconnect_after_ack_waits_for_new_sample_id),
     CASE(two_gardens_retry_complete_sample_and_skip_expired_sample),
+    CASE(water_and_fertilizer_reach_the_sensor),
     CASE(app_id_first_run_and_restart),
     CASE(damaged_app_id_preserved),
     CASE(legacy_app_id_fits_protocol_without_rewriting_file),

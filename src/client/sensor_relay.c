@@ -83,6 +83,66 @@ static void deliver(DeviceManager *manager, const DeviceRecord *device, const Se
     }
 }
 
+/* Pass on how much water or fertilizer a device has used, so the sensor's soil changes.
+ * The device reports a running total; the sensor adds only what is new. */
+static void forward_effect(SensorRelay *relay, ClientSession *sensor, const char *sensor_id,
+                           const DeviceRecord *device)
+{
+    const char *total_key, *param;
+    if (device->type == DEVICE_IRRIGATION) {
+        total_key = INFO_KEY_WATERED_TOTAL_SEC;
+        param = PARAM_WATER_APPLIED;
+    } else if (device->type == DEVICE_FERTILIZER) {
+        total_key = INFO_KEY_FERTILIZED_TOTAL_G;
+        param = PARAM_FERTILIZER_APPLIED;
+    } else {
+        return;
+    }
+    ClientSession *session = device_manager_session(relay->devices, device->device_id, 0);
+    const ClientCommand info = {.type = CLIENT_GET_INFO};
+    ClientReply reply;
+    char run_id[24], total[32];
+    double amount;
+    if (!session || client_try_request(session, &info, &reply) != CLIENT_OK ||
+        reply.type != CLIENT_REPLY_INFO ||
+        !info_value(reply.data, INFO_KEY_RUN_ID, run_id, sizeof run_id) ||
+        !info_value(reply.data, total_key, total, sizeof total) ||
+        !client_number(total, &amount) || amount <= 0) {
+        return;
+    }
+
+    RelayEffect *known = NULL;
+    for (size_t i = 0; i < relay->effect_count; ++i) {
+        if (!strcmp(relay->effects[i].device_id, device->device_id)) {
+            known = &relay->effects[i];
+            break;
+        }
+    }
+    if (known && !strcmp(known->sensor_id, sensor_id) && !strcmp(known->run_id, run_id) &&
+        !strcmp(known->total, total)) {
+        return;
+    }
+
+    char value[MAX_VALUE_LEN];
+    int n = snprintf(value, sizeof value, "%s,%s,%s", device->device_id, run_id, total);
+    if (n < 0 || (size_t)n >= sizeof value) {
+        return;
+    }
+    const ClientCommand command = {CLIENT_SET_PARAM, param, value};
+    if (client_try_request(sensor, &command, &reply) != CLIENT_OK || reply.type != CLIENT_REPLY_OK) {
+        return;
+    }
+    if (!known && relay->effect_count < RELAY_MAX_EFFECTS) {
+        known = &relay->effects[relay->effect_count++];
+    }
+    if (known) {
+        snprintf(known->device_id, sizeof known->device_id, "%s", device->device_id);
+        snprintf(known->sensor_id, sizeof known->sensor_id, "%s", sensor_id);
+        snprintf(known->run_id, sizeof known->run_id, "%s", run_id);
+        snprintf(known->total, sizeof known->total, "%s", total);
+    }
+}
+
 static void poll_garden(SensorRelay *relay, const Garden *garden)
 {
     const DeviceRecord *source = NULL;
@@ -97,6 +157,12 @@ static void poll_garden(SensorRelay *relay, const Garden *garden)
     }
     ClientSession *session = device_manager_session(relay->devices, source->device_id, 0);
     unsigned long source_generation = session ? client_generation(session) : 0;
+    if (!source_generation) {
+        return;
+    }
+    for (size_t i = 0; i < garden->device_count && !atomic_load(&relay->stop); ++i) {
+        forward_effect(relay, session, source->device_id, &garden->devices[i]);
+    }
     SensorSnapshot sample = {0};
     struct timespec received;
     if (!source_generation || !read_sample(session, &sample, &received)) {
@@ -159,6 +225,7 @@ int sensor_relay_start(SensorRelay *relay, const GardenManager *gardens, DeviceM
 {
     relay->gardens = gardens;
     relay->devices = devices;
+    relay->effect_count = 0;
     atomic_init(&relay->stop, 0);
     int error = pthread_create(&relay->poll_thread, NULL, poll_worker, relay);
     if (error) {
