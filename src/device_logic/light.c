@@ -1,0 +1,168 @@
+#include "light.h"
+#include "logger.h"
+#include "param_parse.h"
+#include "device_state.h"
+#include "automatic_controller.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+#include <time.h>
+
+static LightDevice g_light;
+static pthread_mutex_t light_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+int light_init(void) {
+    pthread_mutex_lock(&light_mutex);
+    
+    g_light.light_on = 0;
+
+    // Cấu hình mặc định
+    g_light.config.start_hour = 18;
+    g_light.config.start_minute = 0;
+    g_light.config.end_hour = 22;
+    g_light.config.end_minute = 0;
+    g_light.config.schedule_enabled = 0;
+    g_light.config.power_watt = 60.0;
+
+    pthread_mutex_unlock(&light_mutex);
+    return 0;
+}
+
+int light_set_power(int enabled) {
+    pthread_mutex_lock(&light_mutex);
+    if (!enabled) {
+        g_light.light_on = 0;
+        log_dev("COMMAND", "LIGHT_OFF", "POWER_OFF");
+    }
+    pthread_mutex_unlock(&light_mutex);
+    return 0;
+}
+
+int light_set_param(const char *key, const char *value) {
+    pthread_mutex_lock(&light_mutex);
+    int ret = 0;
+
+    if (strcmp(key, PARAM_POWER_WATT) == 0) {
+        // Kieu Float, > 0 (file 00 muc 3.7)
+        double val;
+        if (parse_double_range(value, 0.0, MAX_POWER_WATT, &val) == 0 && val > 0) {
+            g_light.config.power_watt = val;
+        } else {
+            ret = -1;
+        }
+    }
+    else if (strcmp(key, PARAM_SCHEDULE_ENABLED) == 0) {
+        int val;
+        if (parse_on_off(value, &val) == 0) g_light.config.schedule_enabled = val; else ret = -1;
+    }
+    else if (strcmp(key, PARAM_SCHEDULE) == 0) {
+        // Dung dinh dang "HH:MM-HH:MM"; gio bat va gio tat phai khac nhau
+        int sh, sm, eh, em;
+        char start[8], end[8];
+        const char *dash = strchr(value, '-');
+        if (dash && dash - value == 5 && strlen(dash + 1) == 5) {
+            memcpy(start, value, 5); start[5] = '\0';
+            memcpy(end, dash + 1, 5); end[5] = '\0';
+        } else {
+            start[0] = end[0] = '\0';
+        }
+        if (parse_hhmm(start, &sh, &sm) == 0 && parse_hhmm(end, &eh, &em) == 0 &&
+            (sh != eh || sm != em)) {
+            g_light.config.start_hour = sh;
+            g_light.config.start_minute = sm;
+            g_light.config.end_hour = eh;
+            g_light.config.end_minute = em;
+        } else {
+            ret = -1;
+        }
+    }
+    else {
+        ret = -2;
+    }
+
+    pthread_mutex_unlock(&light_mutex);
+    return ret;
+}
+
+// Bat/tat den theo lenh tay; kiem tra action va override do manual_controller lam
+int light_manual_light(int on) {
+    pthread_mutex_lock(&light_mutex);
+    int ret = 0;
+    if (!device_state_get_power()) {
+        ret = -4; // Thiết bị đang tắt
+    } else {
+        g_light.light_on = on ? 1 : 0;
+        log_dev("MANUAL", on ? "LIGHT_ON" : "LIGHT_OFF", "SUCCESS");
+    }
+    pthread_mutex_unlock(&light_mutex);
+    return ret;
+}
+
+int light_get_info(char *buffer, size_t capacity) {
+    pthread_mutex_lock(&light_mutex);
+    snprintf(buffer, capacity, 
+        "POWER=%s;LIGHT_STATE=%s;POWER_WATT=%g;SCHEDULE_ENABLED=%s;SCHEDULE=%02d:%02d-%02d:%02d",
+        device_state_get_power() ? "ON" : "OFF",
+        g_light.light_on ? "ON" : "OFF",
+        g_light.config.power_watt,
+        g_light.config.schedule_enabled ? "ON" : "OFF",
+        g_light.config.start_hour, g_light.config.start_minute,
+        g_light.config.end_hour, g_light.config.end_minute
+    );
+    pthread_mutex_unlock(&light_mutex);
+    return 0;
+}
+
+// Bat/tat den theo lich, goi moi giay tu automatic_controller voi gio dia phuong.
+// Chi chay khi nguon bat, SCHEDULE_ENABLED=ON va het override (file 031 muc 7.4, 11.3).
+int light_run_schedule(const struct tm *local_time) {
+    if (!local_time) return -1;
+    int current_mins = local_time->tm_hour * 60 + local_time->tm_min;
+
+    pthread_mutex_lock(&light_mutex);
+
+    if (automatic_controller_allowed(g_light.config.schedule_enabled)) {
+        int start_mins = g_light.config.start_hour * 60 + g_light.config.start_minute;
+        int end_mins = g_light.config.end_hour * 60 + g_light.config.end_minute;
+
+        int should_on = 0;
+
+        if (start_mins <= end_mins) {
+            // Lịch bình thường (vd: 18:00 - 22:00)
+            if (current_mins >= start_mins && current_mins < end_mins) {
+                should_on = 1;
+            }
+        } else {
+            // Lịch qua nửa đêm (vd: 22:00 - 06:00)
+            if (current_mins >= start_mins || current_mins < end_mins) {
+                should_on = 1;
+            }
+        }
+
+        // Áp dụng trạng thái đèn
+        if (should_on && !g_light.light_on) {
+            g_light.light_on = 1;
+            log_dev("SCHEDULE", "LIGHT_ON", "START_TIME");
+        } else if (!should_on && g_light.light_on) {
+            g_light.light_on = 0;
+            log_dev("SCHEDULE", "LIGHT_OFF", "END_TIME");
+        }
+    }
+
+    pthread_mutex_unlock(&light_mutex);
+    return 0;
+}
+// Tham so can luu de giu sau khi chay lai (file 031 muc 13), dang "KEY=VALUE\n"
+int light_export_params(char *buffer, size_t capacity) {
+    if (!buffer || capacity == 0) return -1;
+    pthread_mutex_lock(&light_mutex);
+    int n = snprintf(buffer, capacity,
+        "POWER_WATT=%.15g\nSCHEDULE=%02d:%02d-%02d:%02d\nSCHEDULE_ENABLED=%s\n",
+        g_light.config.power_watt,
+        g_light.config.start_hour, g_light.config.start_minute,
+        g_light.config.end_hour, g_light.config.end_minute,
+        g_light.config.schedule_enabled ? "ON" : "OFF");
+    pthread_mutex_unlock(&light_mutex);
+    return (n < 0 || (size_t)n >= capacity) ? -1 : 0;
+}

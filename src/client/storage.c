@@ -1,15 +1,36 @@
-#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 
 #include "storage.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 #define GARDENS_PATH "data/gardens.dat"
+#define LOCK_PATH "data/.gardens-lock"
+
+static StorageVersion version_of(const struct stat *info)
+{
+    StorageVersion version = {info->st_dev, info->st_ino, info->st_size, info->st_mtim};
+    return version;
+}
+
+int storage_changed(const StorageVersion *version)
+{
+    struct stat info;
+    if (stat(GARDENS_PATH, &info) != 0) {
+        return errno != ENOENT || version->inode != 0;
+    }
+    StorageVersion now = version_of(&info);
+    return now.device != version->device || now.inode != version->inode ||
+           now.size != version->size || now.modified.tv_sec != version->modified.tv_sec ||
+           now.modified.tv_nsec != version->modified.tv_nsec;
+}
 
 static int read_record(FILE *file, char *line, size_t capacity)
 {
@@ -71,12 +92,19 @@ static int parse_device(char *line, Garden *garden)
     return 0;
 }
 
-int storage_load(GardenManager *manager)
+int storage_load(GardenManager *manager, StorageVersion *version)
 {
+    memset(version, 0, sizeof *version);
     FILE *file = fopen(GARDENS_PATH, "rb");
     if (file == NULL) {
         return errno == ENOENT ? 0 : -1;
     }
+    struct stat info;
+    if (fstat(fileno(file), &info) != 0) {
+        fclose(file);
+        return -1;
+    }
+    *version = version_of(&info);
     Garden garden;
     char line[512];
     int skipped = 0;
@@ -136,7 +164,7 @@ static int write_gardens(FILE *file, const GardenManager *manager)
     return 0;
 }
 
-int storage_save(const GardenManager *manager)
+static int replace_file(const GardenManager *manager, StorageVersion *version)
 {
     char temporary[] = "data/.gardens-XXXXXX";
     int fd = mkstemp(temporary);
@@ -157,6 +185,10 @@ int storage_save(const GardenManager *manager)
         }
     }
     if (failure == 0 && rename(temporary, GARDENS_PATH) == 0) {
+        struct stat info;
+        if (stat(GARDENS_PATH, &info) == 0) {
+            *version = version_of(&info);
+        }
         return 0;
     }
     if (failure == 0) {
@@ -165,4 +197,24 @@ int storage_save(const GardenManager *manager)
     unlink(temporary);
     errno = failure;
     return -1;
+}
+
+int storage_save(const GardenManager *manager, StorageVersion *version)
+{
+    int lock = open(LOCK_PATH, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lock < 0) {
+        return -1;
+    }
+    int result = -1;
+    if (flock(lock, LOCK_EX) == 0) {
+        if (storage_changed(version)) {
+            errno = ESTALE;
+        } else {
+            result = replace_file(manager, version);
+        }
+    }
+    int failure = errno;
+    close(lock);
+    errno = failure;
+    return result;
 }

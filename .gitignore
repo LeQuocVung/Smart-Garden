@@ -1,0 +1,25 @@
+*.o
+*.exe
+/garden_client
+/device_server
+/test/test_framing
+/test/test_parser
+/test_logic
+/test_controller
+/bad_frames
+/logs/
+/data/app_id.conf
+/data/gardens.dat
+/data/.app-id-*
+/data/.gardens-*
+
+# Vung build and test outputs
+/test_app
+/device_simulator
+/logs/*.log
+/data/
+/test/test_auth
+/test/test_discovery
+/test/test_dispatcher
+/test/test_worker_pool
+/test/logs/*.log

@@ -100,17 +100,20 @@ static int garden_id_exists(const GardenManager *manager, const char *id)
     return 0;
 }
 
-static int device_id_exists(const GardenManager *manager, const char *id)
+DeviceRecord *garden_find_device(const GardenManager *manager, const char *id, const Garden **owner)
 {
     for (size_t i = 0; i < manager->garden_count; ++i) {
         const Garden *garden = &manager->gardens[i];
         for (size_t j = 0; j < garden->device_count; ++j) {
             if (strcmp(garden->devices[j].device_id, id) == 0) {
-                return 1;
+                if (owner) {
+                    *owner = garden;
+                }
+                return (DeviceRecord *)&garden->devices[j];
             }
         }
     }
-    return 0;
+    return NULL;
 }
 
 int garden_create(GardenManager *manager, const char *name)
@@ -170,7 +173,7 @@ int garden_add_device(GardenManager *manager, size_t index, const DeviceRecord *
     if (garden->device_count == MAX_DEVICES_PER_GARDEN) {
         return ENOSPC;
     }
-    if (device_id_exists(manager, checked.device_id)) {
+    if (garden_find_device(manager, checked.device_id, NULL)) {
         return EEXIST;
     }
     if (checked.type == DEVICE_SENSOR) {
