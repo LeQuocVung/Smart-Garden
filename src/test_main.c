@@ -70,7 +70,7 @@ static SensorSnapshot make_snapshot(const char *sample_id, double humidity) {
 int main(void) {
     printf("=== DEMO DEVICE LOGIC ===\n");
 
-    printf("\n1. Sensor (config/sensor_demo.conf: fixture 25%% -> 75%%)\n");
+    printf("\n1. Sensor (config/sensor_demo.conf: mau dau 25%%)\n");
     start("DEV-S01", DEVICE_SENSOR, "config/sensor_demo.conf");
     print_info("Tat nguon:");
     device_logic_set_power(1);

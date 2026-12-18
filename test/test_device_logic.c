@@ -909,8 +909,13 @@ static void test_sample_config_files(void) {
     restart_device("DEV-S01", DEVICE_SENSOR, "config/sensor_demo.conf");
     device_logic_set_power(1);
     CHECK(info_is("SAMPLE_INTERVAL_MIN", "1") && info_is("HUMIDITY", "25") && info_is("N", "15"));
+    // Kich ban 5: 10 s tuoi -> +50%, 12.5 g phan -> +25 mg/kg; mau sau dao dong nhe
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab,10") == DL_OK);
+    CHECK(device_logic_set_param("FERTILIZER_APPLIED", "DEV-F01,00cd,12.5") == DL_OK);
     tick(60);
-    CHECK(info_is("HUMIDITY", "75"));
+    CHECK(info_get("HUMIDITY") && fabs(atof(info_get("HUMIDITY")) - 75) <= 2);
+    CHECK(info_get("N") && fabs(atof(info_get("N")) - 40) <= 1);
+    CHECK(info_get("K") && fabs(atof(info_get("K")) - 45) <= 1);
 }
 
 // ---------------------------------------------------------------- log SET_PARAM

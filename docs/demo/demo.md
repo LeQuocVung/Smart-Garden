@@ -349,14 +349,20 @@ Bước này dùng chương trình C `test/bad_frames.c`, đóng vai một clien
 
 **Mục tiêu:** Chứng minh hệ thống **tự** chạy theo đúng đề: cảm biến ghi dữ liệu mỗi T phút, tưới khi độ ẩm dưới `HMIN`, tưới theo giờ nếu độ ẩm không vượt `HMAX`, bón phân khi N/P/K dưới ngưỡng, đèn sáng theo lịch và trở lại lịch sau khi điều khiển tay. Thời gian khoảng 6–8 phút.
 
-File `config/sensor_demo.conf` đặt T = 1 phút và một kịch bản số liệu cố định cho cảm biến (`FIXTURE_HUMIDITY`, `FIXTURE_N`, `FIXTURE_P`, `FIXTURE_K`):
+File `config/sensor_demo.conf` đặt T = 1 phút và **chỉ nhập một mẫu ban đầu**: độ ẩm 25%, N=15, P=10, K=20 (đất khô, thiếu dinh dưỡng). Sau đó không nhập gì thêm: máy tưới và máy bón tự chạy, rồi cảm biến tự cập nhật độ ẩm và N, P, K theo lượng nước đã tưới và lượng phân đã bón.
 
-| Mẫu | Độ ẩm | N | P | K | Ý nghĩa |
-|---|---|---|---|---|---|
-| Mẫu 1 (lúc bật nguồn) | 25 | 15 | 10 | 20 | Đất khô, thiếu dinh dưỡng: bơm và máy bón tự chạy |
-| Mẫu 2 trở đi (mỗi 1 phút) | 75 | 30 | 25 | 35 | Sau khi tưới và bón: đủ ẩm, đủ dinh dưỡng |
+**Công thức** (tham số đặt trong `config/sensor_demo.conf`):
 
-Cảm biến là chương trình mô phỏng, không tự biết bơm hay máy bón đã chạy, nên số liệu sau khi tưới và bón được viết sẵn trong file này. Ngưỡng của máy bón là `NMIN`=20, `PMIN`=15, `KMIN`=25. Máy tưới và máy bón có sẵn `AUTO_ENABLED=ON`, `SENSOR_SOURCE_ID=DEV-S01`.
+| Đại lượng | Công thức | Kịch bản này |
+|---|---|---|
+| Khối lượng phân mỗi lần bón | m = C × V | 2,5 g/L × 5 L = 12,5 g |
+| Độ ẩm tăng sau khi tưới | ΔH = số giây bơm chạy × `WATER_GAIN_PCT_PER_SEC` | 10 s × 5 %/s = +50% |
+| N, P, K tăng sau khi bón | ΔN = ΔP = ΔK = m × `FERTILIZER_NPK_PCT`/100 × 1000 / `SOIL_MASS_KG` | 12,5 g × 20% × 1000 / 100 kg = +25 mg/kg |
+
+* Máy tưới ghi tổng số giây bơm đã chạy (`WATERED_TOTAL_SEC`), máy bón ghi tổng số gam đã bón (`FERTILIZED_TOTAL_G`). Cả hai hiện trong `2. Info`.
+* `garden_client` đọc hai tổng này mỗi 5 giây và chuyển sang cảm biến cùng vườn (`WATER_APPLIED`, `FERTILIZER_APPLIED`). Cảm biến chỉ cộng phần tăng thêm, nên gửi lại cùng một tổng thì không cộng hai lần.
+* Giá trị mới xuất hiện ở mẫu tiếp theo. Mỗi mẫu dao động nhẹ (độ ẩm ±2, N/P/K ±1) quanh giá trị hiện tại.
+* Ngưỡng: máy tưới `HMIN`=30, `HMAX`=70; máy bón `NMIN`=20, `PMIN`=15, `KMIN`=25. Máy tưới và máy bón có sẵn `AUTO_ENABLED=ON`, `SENSOR_SOURCE_ID=DEV-S01`.
 
 ### Bước 0: Dọn dữ liệu của kịch bản trước
 Thoát mọi `garden_client` còn mở (nhập `0` đến khi thoát) và dừng mọi thiết bị (`Ctrl+C`) ở các terminal cũ, rồi chạy ở thư mục gốc của dự án:
@@ -389,33 +395,36 @@ Mở `./garden_client`, quét (`3`), tạo vườn `vuon-auto` (`1`), thêm cả
 3. **`DEV-I01`:** `1. Log in` $\rightarrow$ `3. Power on` $\rightarrow$ `2. Info` thấy `AUTO_ENABLED=ON`, `CURRENT_HUMIDITY=-` (chưa có mẫu).
 4. **`DEV-S01`:** `1. Log in` $\rightarrow$ `3. Power on` (bật cuối cùng để mẫu 25% đến khi các thiết bị khác đã sẵn sàng).
 
-### Bước 3: Tưới theo ngưỡng `HMIN` và bón phân tự động
-1. **Mẫu 1:** trong khoảng 5 giây sau khi bật cảm biến, Terminal 5 hiện:
+### Bước 3: Tưới theo ngưỡng `HMIN`, bón phân tự động và cảm biến cập nhật theo công thức
+1. **Mẫu 1 (mẫu duy nhất được nhập):** trong khoảng 5–15 giây sau khi bật cảm biến, Terminal 5 hiện:
    ```text
    ... | DEV-S01 | NEW_SAMPLE | SCHEDULER | <id>.1 H=25 N=15 P=10 K=20
    ... | DEV-I01 | SAMPLE_ACCEPTED | RELAY | <id>.1
    ... | DEV-I01 | PUMP_ON | AUTO | HUMIDITY_LOW
    ... | DEV-F01 | SAMPLE_ACCEPTED | RELAY | <id>.1
    ... | DEV-F01 | FERTILIZE | AUTO | STARTED mass_g=12.5
-   ... | DEV-F01 | FERTILIZE | TIMER | COMPLETED        (5 giây sau STARTED)
-   ... | DEV-I01 | PUMP_OFF | TIMER | DURATION_ELAPSED  (10 giây sau PUMP_ON)
+   ... | DEV-F01 | FERTILIZE | TIMER | COMPLETED                     (5 giây sau STARTED)
+   ... | DEV-S01 | FERTILIZER_APPLIED | RELAY | DEV-F01 +12.5g x 20% x 1000 / 100kg = NPK+25 -> N=40 P=35 K=45
+   ... | DEV-I01 | PUMP_OFF | TIMER | DURATION_ELAPSED              (10 giây sau PUMP_ON)
+   ... | DEV-S01 | WATER_APPLIED | RELAY | DEV-I01 +10s x 5%/s = H+50 -> H=75
    ```
-   * Độ ẩm 25% < `HMIN`=30 nên bơm tự bật, chạy đủ `WATER_DURATION_SEC`=10 giây rồi tự tắt.
-   * N, P, K đều dưới ngưỡng 20/15/25 nên máy bón tự chạy một chu kỳ 5 giây. Khối lượng phân = C × V = 2,5 g/L × 5 L = 12,5 g.
-   * **Vì sao giờ ở các dòng lệch nhau vài giây:** cảm biến không gửi thẳng cho máy tưới và máy bón. `garden_client` đọc cảm biến mỗi 5 giây (`SENSOR_POLL_INTERVAL_SEC`) rồi chuyển mẫu sang từng thiết bị, nên `SAMPLE_ACCEPTED` có thể đến sau `NEW_SAMPLE` từ 0 đến khoảng 5 giây. Mỗi thiết bị cũng có file log riêng, và `tail` in theo từng file (có dòng tiêu đề `==> logs/DEV-F01.log <==`). Vì vậy các dòng trên Terminal 5 có thể không đúng thứ tự như trên; hãy so cột giờ ở đầu dòng.
-2. **Máy bón nghỉ 60 giây giữa hai lần bón:** ngay sau `FERTILIZE | TIMER | COMPLETED`, vào `DEV-F01` $\rightarrow$ `7. Manual control` $\rightarrow$ `1. Fertilize now`. Client hiện `INVALID_STATE: Resting between cycles, try again in <N> s`. Nhập `0` để quay ra.
-3. **Mẫu 2, sau 1 phút:** Terminal 5 hiện:
+   * Độ ẩm 25% < `HMIN`=30 nên bơm tự bật, chạy đủ `WATER_DURATION_SEC`=10 giây rồi tự tắt. Cảm biến nhận 10 giây tưới: H = 25 + 10 × 5 = 75.
+   * N, P, K đều dưới ngưỡng nên máy bón tự chạy một chu kỳ 5 giây với m = C × V = 12,5 g. Cảm biến nhận 12,5 g phân: mỗi chất tăng 12,5 × 20% × 1000 / 100 = 25 mg/kg, nên N=40, P=35, K=45.
+   * **Vì sao giờ ở các dòng lệch nhau vài giây:** các thiết bị không gửi thẳng cho nhau. `garden_client` đọc mỗi 5 giây (`SENSOR_POLL_INTERVAL_SEC`) rồi chuyển đi, nên mỗi bước chuyển có thể trễ từ 0 đến khoảng 5 giây. Mỗi thiết bị cũng có file log riêng, và `tail` in theo từng file (có dòng tiêu đề `==> logs/DEV-F01.log <==`). Vì vậy các dòng trên Terminal 5 có thể không đúng thứ tự như trên; hãy so cột giờ ở đầu dòng.
+2. **Xem tổng lượng đã làm:** vào `DEV-I01` $\rightarrow$ `2. Info` thấy `WATERED_TOTAL_SEC=10`; vào `DEV-F01` $\rightarrow$ `2. Info` thấy `FERTILIZER_MASS_G=12.5`, `FERTILIZED_TOTAL_G=12.5`.
+3. **Máy bón nghỉ 60 giây giữa hai lần bón:** ngay sau `FERTILIZE | TIMER | COMPLETED`, vào `DEV-F01` $\rightarrow$ `7. Manual control` $\rightarrow$ `1. Fertilize now`. Client hiện `INVALID_STATE: Resting between cycles, try again in <N> s`. Nhập `0` để quay ra.
+4. **Mẫu 2, sau 1 phút, do cảm biến tự đo:** Terminal 5 hiện (số có thể lệch nhẹ do dao động):
    ```text
-   ... | DEV-S01 | NEW_SAMPLE | SCHEDULER | <id>.2 H=75 N=30 P=25 K=35
+   ... | DEV-S01 | NEW_SAMPLE | SCHEDULER | <id>.2 H=75 N=40 P=35 K=45
    ... | DEV-I01 | SAMPLE_ACCEPTED | RELAY | <id>.2
    ... | DEV-F01 | SAMPLE_ACCEPTED | RELAY | <id>.2
    ```
-   * Cảm biến lấy mẫu đúng chu kỳ T = 1 phút. Độ ẩm 75% và N, P, K đã tăng lên 30/25/35 sau lần tưới và bón đầu.
-   * N, P, K đều đạt ngưỡng nên **không có dòng `FERTILIZE` mới**. Vào `DEV-F01` $\rightarrow$ `2. Info` thấy `CURRENT_N=30`, `CURRENT_P=25`, `CURRENT_K=35`, `FERTILIZING=NO`.
-   * Độ ẩm 75% không dưới `HMIN` nên bơm cũng không tự bật.
+   * Cảm biến lấy mẫu đúng chu kỳ T = 1 phút, giá trị đã tăng theo công thức ở trên.
+   * N, P, K đều đạt ngưỡng nên **không có dòng `FERTILIZE` mới**. `DEV-F01` $\rightarrow$ `2. Info` thấy `CURRENT_N`, `CURRENT_P`, `CURRENT_K` khoảng 40/35/45, `FERTILIZING=NO`.
+   * Độ ẩm khoảng 75% ≥ `HMAX`=70 nên bơm cũng không tự bật.
 
 ### Bước 4: Tưới theo lịch với điều kiện `HMAX`
-Chờ `DEV-I01` nhận mẫu 75% (`2. Info` thấy `CURRENT_HUMIDITY=75`), rồi vào `DEV-I01`:
+Chờ đến khi `DEV-I01` nhận mẫu 2 (`2. Info` thấy `CURRENT_HUMIDITY` khoảng 75), rồi vào `DEV-I01`:
 1. **Độ ẩm vượt `HMAX` thì không tưới:** `5. Configure` $\rightarrow$ `SCHEDULE` = 1 phút sau giờ hiện tại. Đến giờ, log hiện:
    ```text
    ... | DEV-I01 | SKIP | SCHEDULE | HUMIDITY_ABOVE_HMAX
@@ -423,11 +432,14 @@ Chờ `DEV-I01` nhận mẫu 75% (`2. Info` thấy `CURRENT_HUMIDITY=75`), rồi
 2. **Độ ẩm không vượt `HMAX` thì tưới:** đặt `HMAX` = `80`, rồi `SCHEDULE` = 1 phút sau giờ hiện tại. Đến giờ, log hiện:
    ```text
    ... | DEV-I01 | PUMP_ON | SCHEDULE | SCHEDULED
+   ... | DEV-I01 | PUMP_OFF | TIMER | DURATION_ELAPSED
+   ... | DEV-S01 | WATER_APPLIED | RELAY | DEV-I01 +10s x 5%/s = H+50 -> H=100
    ```
+   Lần tưới này cũng được tính vào độ ẩm: khoảng 75 + 50, chặn ở tối đa 100%. `DEV-I01` $\rightarrow$ `2. Info` thấy `WATERED_TOTAL_SEC=20`.
 
 Không dùng `7. Manual control` trên `DEV-I01` trong bước này: lệnh tay tạm dừng chế độ tự động 60 giây.
 
-Trong suốt bước này, mỗi phút cảm biến vẫn ghi một mẫu `H=75 N=30 P=25 K=35` và hai thiết bị vẫn ghi `SAMPLE_ACCEPTED`. Máy bón không bón thêm vì N, P, K đã đủ.
+Trong suốt bước này, mỗi phút cảm biến vẫn tự ghi một mẫu (N, P, K khoảng 40/35/45) và hai thiết bị vẫn ghi `SAMPLE_ACCEPTED`. Máy bón không bón thêm vì N, P, K đã đủ.
 
 ### Bước 5: Đèn theo lịch và điều khiển tay bên cạnh lịch
 1. Đến giờ bắt đầu đã đặt ở Bước 2, log hiện `DEV-L01 | LIGHT_ON | SCHEDULE | START_TIME`; `2. Info` trên `DEV-L01` thấy `LIGHT_STATE=ON`, `POWER_WATT=60`.
