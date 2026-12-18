@@ -3,6 +3,8 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 static DeviceState g_state;
 static pthread_mutex_t state_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -16,7 +18,19 @@ void device_state_init(const char *device_id, const char *device_name, DeviceTyp
     snprintf(g_state.device_id, sizeof(g_state.device_id), "%s", device_id ? device_id : "");
     snprintf(g_state.device_name, sizeof(g_state.device_name), "%s", device_name ? device_name : "");
     g_state.type = type;
+    unsigned long long value = 0;
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (!f || fread(&value, sizeof(value), 1, f) != 1) {
+        value = ((unsigned long long)time(NULL) << 20) ^ (unsigned long long)getpid();
+    }
+    if (f) fclose(f);
+    snprintf(g_state.run_id, sizeof(g_state.run_id), "%016llx", value);
     pthread_mutex_unlock(&state_mutex);
+}
+
+// run_id chi ghi trong device_state_init, truoc khi cac luong khac chay
+const char *device_state_run_id(void) {
+    return g_state.run_id;
 }
 
 int device_state_get(DeviceState *out) {

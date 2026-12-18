@@ -65,6 +65,8 @@ static const char *source_name(int source) {
 // Bom dang chay thi khong mo them chu ky moi; rieng lenh tay tinh lai thoi luong.
 static void start_watering(int source, time_t now, const char *reason) {
     if (g_irr.pump_on && source != PUMP_SRC_MANUAL) return;
+    // Lenh tay khi bom dang chay: cong phan da tuoi truoc khi tinh lai thoi luong
+    if (g_irr.pump_on) g_irr.watered_total_sec += (long)(now - g_irr.pump_start_time);
     g_irr.pump_on = 1;
     g_irr.pump_source = source;
     g_irr.pump_start_time = now;
@@ -73,6 +75,8 @@ static void start_watering(int source, time_t now, const char *reason) {
 
 static void stop_pump(const char *source, const char *reason) {
     if (!g_irr.pump_on) return;
+    // Cong so giay bom da chay; Controller chuyen tong nay sang Sensor
+    g_irr.watered_total_sec += (long)(logic_mono_now() - g_irr.pump_start_time);
     g_irr.pump_on = 0;
     g_irr.pump_source = PUMP_SRC_NONE;
     log_dev(source, "PUMP_OFF", reason);
@@ -268,7 +272,8 @@ int irrigation_get_info(char *buffer, size_t capacity) {
     // Khoa INFO theo file 031 muc 5.7
     snprintf(buffer, capacity,
         "POWER=%s;PUMP_STATE=%s;AUTO_ENABLED=%s;HMIN=%g;HMAX=%g;SCHEDULE=%s;"
-        "WATER_DURATION_SEC=%d;CURRENT_HUMIDITY=%s;SENSOR_DATA_VALID=%s",
+        "WATER_DURATION_SEC=%d;CURRENT_HUMIDITY=%s;SENSOR_DATA_VALID=%s;"
+        "RUN_ID=%s;WATERED_TOTAL_SEC=%ld",
         device_state_get_power() ? "ON" : "OFF",
         g_irr.pump_on ? "ON" : "OFF",
         g_irr.config.auto_enabled ? "ON" : "OFF",
@@ -277,7 +282,8 @@ int irrigation_get_info(char *buffer, size_t capacity) {
         schedule,
         g_irr.config.water_duration_sec,
         humidity,
-        snapshot_is_fresh(&g_irr.sample, now) ? "YES" : "NO"
+        snapshot_is_fresh(&g_irr.sample, now) ? "YES" : "NO",
+        device_state_run_id(), g_irr.watered_total_sec
     );
     pthread_mutex_unlock(&irr_mutex);
     return 0;

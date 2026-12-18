@@ -29,6 +29,21 @@ static double g_fixture[SENSOR_MAX_FIXTURE];
 static int g_fixture_count = 0;
 static int g_fixture_pos = 0;
 
+// Mo hinh dat: tuoi va bon lam tang do am, N, P, K
+static double g_water_gain = SENSOR_DEFAULT_WATER_GAIN;
+static double g_soil_mass = SENSOR_DEFAULT_SOIL_MASS;
+static double g_npk_pct = SENSOR_DEFAULT_NPK_PCT;
+
+// Tong lan bao gan nhat cua tung may tuoi / may bon, de chi cong phan tang them
+typedef struct {
+    SensorEffect effect;
+    char device_id[MAX_DEVICE_ID_LEN];
+    char run_id[24];
+    double total;
+} EffectSource;
+static EffectSource g_sources[SENSOR_MAX_EFFECT_SOURCES];
+static int g_source_count = 0;
+
 static void ensure_boot_id(void) {
     if (g_boot_id[0] != '\0') return;
     unsigned long long value = 0;
@@ -95,6 +110,10 @@ int sensor_init(int sample_interval_min) {
     g_exact_next = 1;
     g_fixture_count = 0;
     g_fixture_pos = 0;
+    g_water_gain = SENSOR_DEFAULT_WATER_GAIN;
+    g_soil_mass = SENSOR_DEFAULT_SOIL_MASS;
+    g_npk_pct = SENSOR_DEFAULT_NPK_PCT;
+    g_source_count = 0;
 
     // Gia tri ban dau cua mau dau tien
     g_sensor.humidity = 45.0;
@@ -176,6 +195,83 @@ int sensor_set_fixture_humidity(const double *values, int count) {
     g_fixture_pos = 0;
     pthread_mutex_unlock(&sensor_mutex);
     log_dev("SIMULATION", "FIXTURE_HUMIDITY", count > 0 ? "ON" : "OFF");
+    return 0;
+}
+
+int sensor_set_model(const char *key, double value) {
+    if (!key || !isfinite(value) || value <= 0) return -1;
+    pthread_mutex_lock(&sensor_mutex);
+    int ret = 0;
+    if (strcmp(key, SENSOR_KEY_WATER_GAIN) == 0 && value <= HUMIDITY_MAX_PCT) {
+        g_water_gain = value;
+    } else if (strcmp(key, SENSOR_KEY_SOIL_MASS) == 0 && value <= 1000000.0) {
+        g_soil_mass = value;
+    } else if (strcmp(key, SENSOR_KEY_NPK_PCT) == 0 && value <= 100.0) {
+        g_npk_pct = value;
+    } else {
+        ret = -1;
+    }
+    pthread_mutex_unlock(&sensor_mutex);
+    return ret;
+}
+
+// Phan tang them so voi lan bao truoc; thiet bi moi hoac vua khoi dong lai thi
+// tinh ca tong. Tra -1 neu tong giam trong cung lan chay hoac het cho luu.
+static int effect_delta(SensorEffect effect, const char *device_id, const char *run_id,
+                        double total, double *delta) {
+    for (int i = 0; i < g_source_count; i++) {
+        EffectSource *s = &g_sources[i];
+        if (s->effect != effect || strcmp(s->device_id, device_id) != 0) continue;
+        if (strcmp(s->run_id, run_id) == 0) {
+            if (total < s->total) return -1;
+            *delta = total - s->total;
+        } else {
+            *delta = total;
+            snprintf(s->run_id, sizeof(s->run_id), "%s", run_id);
+        }
+        s->total = total;
+        return 0;
+    }
+    if (g_source_count >= SENSOR_MAX_EFFECT_SOURCES) return -1;
+    EffectSource *s = &g_sources[g_source_count++];
+    s->effect = effect;
+    snprintf(s->device_id, sizeof(s->device_id), "%s", device_id);
+    snprintf(s->run_id, sizeof(s->run_id), "%s", run_id);
+    s->total = total;
+    *delta = total;
+    return 0;
+}
+
+int sensor_apply_effect(SensorEffect effect, const char *device_id, const char *run_id, double total) {
+    if (!device_id || !device_id[0] || strlen(device_id) >= MAX_DEVICE_ID_LEN ||
+        !run_id || !run_id[0] || strlen(run_id) >= 24 || !isfinite(total) || total < 0 ||
+        (effect != SENSOR_EFFECT_WATER && effect != SENSOR_EFFECT_FERTILIZER)) {
+        return -1;
+    }
+    pthread_mutex_lock(&sensor_mutex);
+    double delta;
+    if (effect_delta(effect, device_id, run_id, total, &delta) != 0) {
+        pthread_mutex_unlock(&sensor_mutex);
+        return -1;
+    }
+    char msg[160];
+    msg[0] = '\0';
+    if (delta > 0 && effect == SENSOR_EFFECT_WATER) {
+        double gain = delta * g_water_gain;
+        g_sensor.humidity = round1(clamp(g_sensor.humidity + gain, HUMIDITY_MIN_PCT, HUMIDITY_MAX_PCT));
+        snprintf(msg, sizeof(msg), "%s +%gs x %g%%/s = H+%g -> H=%g",
+                 device_id, delta, g_water_gain, round1(gain), g_sensor.humidity);
+    } else if (delta > 0) {
+        double gain = delta * (g_npk_pct / 100.0) * 1000.0 / g_soil_mass;
+        g_sensor.nitrogen   = round1(clamp(g_sensor.nitrogen + gain, NPK_MIN_MG_KG, NPK_MAX_MG_KG));
+        g_sensor.phosphorus = round1(clamp(g_sensor.phosphorus + gain, NPK_MIN_MG_KG, NPK_MAX_MG_KG));
+        g_sensor.potassium  = round1(clamp(g_sensor.potassium + gain, NPK_MIN_MG_KG, NPK_MAX_MG_KG));
+        snprintf(msg, sizeof(msg), "%s +%gg x %g%% x 1000 / %gkg = NPK+%g -> N=%g P=%g K=%g",
+                 device_id, delta, g_npk_pct, g_soil_mass, round1(gain),
+                 g_sensor.nitrogen, g_sensor.phosphorus, g_sensor.potassium);
+    }
+    pthread_mutex_unlock(&sensor_mutex);
+    if (msg[0]) log_dev("RELAY", effect == SENSOR_EFFECT_WATER ? "WATER_APPLIED" : "FERTILIZER_APPLIED", msg);
     return 0;
 }
 

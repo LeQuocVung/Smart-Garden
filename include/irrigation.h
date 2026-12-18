@@ -40,6 +40,7 @@ typedef struct {
     
     time_t pump_start_time;      // Thời điểm bật bơm (để đếm ngược thời gian tưới)
     int pump_source;             // PUMP_SRC_*: bom dang chay do dau
+    long watered_total_sec;      // Tong so giay bom da chay tu khi khoi dong
     SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
     int schedule_last_day[MAX_SCHEDULES]; // Ngay (nam*1000+yday) moc lich da chay
     

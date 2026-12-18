@@ -9,6 +9,9 @@
 #include "fake_clock.h"
 #include "device_state.h"
 #include "automatic_controller.h"
+#include "sensor.h"
+
+static void write_file(const char *path, const char *text);
 
 static int g_checks = 0;
 static int g_failures = 0;
@@ -113,9 +116,15 @@ static void test_irrigation_manual_and_timer(void) {
     CHECK(info_is("PUMP_STATE", "ON"));
     tick(1);
     CHECK(info_is("PUMP_STATE", "OFF")); // tu tat sau WATER_DURATION_SEC
+    CHECK(info_is("WATERED_TOTAL_SEC", "10"));
+    CHECK(info_get("RUN_ID") && strlen(info_get("RUN_ID")) == 16);
     CHECK(device_logic_manual("PUMP_ON", "-") == 0);
+    tick(3);
+    CHECK(device_logic_manual("PUMP_ON", "-") == 0);   // bat lai: cong 3 giay da tuoi
+    tick(2);
     device_logic_set_power(0);
     CHECK(info_is("PUMP_STATE", "OFF"));
+    CHECK(info_is("WATERED_TOTAL_SEC", "15"));        // 10 + 3 + 2
     CHECK(device_logic_manual("BAD_ACTION", "-") != 0);
 }
 
@@ -138,13 +147,74 @@ static void test_fertilizer_manual_cycle(void) {
     CHECK(device_logic_manual("FERTILIZE", "-") == 0);
     CHECK(info_is("FERTILIZING", "YES"));
     CHECK(device_logic_manual("FERTILIZE", "-") == -4); // dang bon
+    CHECK(info_is("FERTILIZED_TOTAL_G", "0"));
     tick(5);
     CHECK(info_is("FERTILIZING", "NO"));
+    CHECK(info_is("FERTILIZED_TOTAL_G", "12.5"));     // m = C x V = 2.5 x 5
     CHECK(device_logic_manual("FERTILIZE", "-") == -4); // dang nghi 60s
     tick(60);
     CHECK(device_logic_manual("FERTILIZE", "-") == 0);
     device_logic_set_power(0);
     CHECK(info_is("FERTILIZING", "NO"));
+    CHECK(info_is("FERTILIZED_TOTAL_G", "12.5"));     // chu ky bi ngat khong tinh
+}
+
+// ---------------------------------------------------------------- Sensor: tuoi va bon
+
+static void test_soil_effects(void) {
+    printf("sensor: tuoi va bon cap nhat do am, N, P, K theo cong thuc\n");
+    const char *path = "test_soil.conf";
+    write_file(path, "HUMIDITY=25\nN=15\nP=10\nK=20\n"
+                     "WATER_GAIN_PCT_PER_SEC=5\nSOIL_MASS_KG=100\nFERTILIZER_NPK_PCT=20\n");
+    remove("test_runtime/DEV-S01.conf");
+    DeviceConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    snprintf(cfg.device_id, sizeof(cfg.device_id), "DEV-S01");
+    cfg.type = DEVICE_SENSOR;
+    snprintf(cfg.config_path, sizeof(cfg.config_path), "%s", path);
+    snprintf(cfg.runtime_path, sizeof(cfg.runtime_path), "test_runtime/DEV-S01.conf");
+    fake_clock_set(1000, WALL_0559);
+    CHECK(device_logic_init(&cfg) == DL_OK);
+    device_logic_set_power(1);
+    CHECK(info_is("HUMIDITY", "25") && info_is("N", "15"));
+
+    SensorData d;
+    // Do am: 10 giay x 5 %/giay = +50
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab,10") == DL_OK);
+    CHECK(sensor_get_data(&d) == 0 && d.humidity == 75);
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab,10") == DL_OK); // bao lai: khong cong
+    CHECK(sensor_get_data(&d) == 0 && d.humidity == 75);
+    // N, P, K: 12.5 g x 20% x 1000 / 100 kg = +25 mg/kg
+    CHECK(device_logic_set_param("FERTILIZER_APPLIED", "DEV-F01,00cd,12.5") == DL_OK);
+    CHECK(sensor_get_data(&d) == 0 && d.nitrogen == 40 && d.phosphorus == 35 && d.potassium == 45);
+    CHECK(device_logic_set_param("FERTILIZER_APPLIED", "DEV-F01,00cd,25") == DL_OK); // them 12.5 g
+    CHECK(sensor_get_data(&d) == 0 && d.nitrogen == 65);
+    CHECK(device_logic_set_param("FERTILIZER_APPLIED", "DEV-F01,00cd,20") == DL_ERR_INVALID_ARG); // tong giam
+    CHECK(device_logic_set_param("FERTILIZER_APPLIED", "DEV-F01,99ee,12.5") == DL_OK); // may bon chay lai
+    CHECK(sensor_get_data(&d) == 0 && d.nitrogen == 90);
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab,30") == DL_OK); // +100, chan o 100
+    CHECK(sensor_get_data(&d) == 0 && d.humidity == 100);
+
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV I01,00ab,1") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,xyz,1") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab,-1") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab,1,2") == DL_ERR_INVALID_ARG);
+
+    // Mau tiep theo lay gia tri moi (dao dong +-1 quanh N=90)
+    tick(300);
+    CHECK(info_get("N") && atof(info_get("N")) >= 89 && atof(info_get("N")) <= 91);
+
+    // Tham so mo hinh chi doc tu file khoi dong
+    CHECK(device_logic_set_param("SOIL_MASS_KG", "50") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_startup_param("SOIL_MASS_KG", "0") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("FERTILIZER_NPK_PCT", "101") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("WATER_GAIN_PCT_PER_SEC", "abc") == DL_ERR_INVALID_ARG);
+    remove(path);
+
+    // Chi Sensor nhan luong nuoc / phan
+    start_device("DEV-I01", DEVICE_IRRIGATION);
+    CHECK(device_logic_set_param("WATER_APPLIED", "DEV-I01,00ab,1") != DL_OK);
 }
 
 // ---------------------------------------------------------------- Light
@@ -1001,6 +1071,7 @@ int main(void) {
     test_irrigation_duplicate_sample();
     test_fertilizer_manual_cycle();
     test_light_schedule();
+    test_soil_effects();
 
     system("rm -rf test_runtime data");
 

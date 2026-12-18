@@ -14,10 +14,13 @@ typedef struct {
     DeviceType type;
     int power_on;
     time_t manual_override_until; // Dong ho monotonic
+    char run_id[17];              // Ma ngau nhien cua lan chay nay (hex)
 } DeviceState;
 
 void device_state_init(const char *device_id, const char *device_name, DeviceType type);
 int  device_state_get(DeviceState *out);
+// Ma lan chay (16 ky tu hex), doi moi lan khoi dong tien trinh
+const char *device_state_run_id(void);
 
 // Tra trang thai nguon truoc khi doi (de biet co chuyen OFF->ON hay khong)
 int  device_state_set_power(int enabled);

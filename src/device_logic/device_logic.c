@@ -10,6 +10,7 @@
 #include "settings_store.h"
 #include "manual_controller.h"
 #include "automatic_controller.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -129,6 +130,12 @@ static int sensor_startup_param(const char *key, const char *value) {
         return sensor_set_fixture_humidity(values, count) == 0 ? DL_OK : DL_ERR_INVALID_ARG;
     }
 
+    if (strcmp(key, SENSOR_KEY_WATER_GAIN) == 0 || strcmp(key, SENSOR_KEY_SOIL_MASS) == 0 ||
+        strcmp(key, SENSOR_KEY_NPK_PCT) == 0) {
+        if (parse_double_range(value, 0.0, 1000000.0, &v) != 0) return DL_ERR_INVALID_ARG;
+        return sensor_set_model(key, v) == 0 ? DL_OK : DL_ERR_INVALID_ARG;
+    }
+
     int is_h = strcmp(key, SENSOR_KEY_HUMIDITY) == 0;
     int is_n = strcmp(key, SENSOR_KEY_N) == 0;
     int is_p = strcmp(key, SENSOR_KEY_P) == 0;
@@ -206,8 +213,38 @@ static void log_set_param(const char *prefix, const char *key, const char *value
     log_dev("COMMAND", "SET_PARAM", msg);
 }
 
+// "<DEVICE_ID>,<RUN_ID>,<tong>" tu Controller: luong nuoc / phan da dung (Sensor)
+static int apply_effect(SensorEffect effect, const char *value) {
+    char buf[MAX_VALUE_LEN];
+    if (strlen(value) >= sizeof(buf)) return DL_ERR_INVALID_ARG;
+    strcpy(buf, value);
+    char *run = strchr(buf, ',');
+    char *total = run ? strchr(run + 1, ',') : NULL;
+    if (!run || !total || strchr(total + 1, ',')) return DL_ERR_INVALID_ARG;
+    *run++ = '\0';
+    *total++ = '\0';
+    if (!buf[0] || strlen(buf) >= MAX_DEVICE_ID_LEN || !run[0] || strlen(run) > 16) return DL_ERR_INVALID_ARG;
+    for (const char *p = buf; *p; p++) {
+        if (!isalnum((unsigned char)*p) && *p != '-' && *p != '_') return DL_ERR_INVALID_ARG;
+    }
+    for (const char *p = run; *p; p++) {
+        if (!isxdigit((unsigned char)*p)) return DL_ERR_INVALID_ARG;
+    }
+    double amount;
+    if (parse_double_range(total, 0.0, 1000000000.0, &amount) != 0) return DL_ERR_INVALID_ARG;
+    return sensor_apply_effect(effect, buf, run, amount) == 0 ? DL_OK : DL_ERR_INVALID_ARG;
+}
+
 int device_logic_set_param(const char *key, const char *value) {
     if (!key || !value) return DL_ERR_INVALID_ARG;
+    // Luong nuoc / phan da dung, Controller chuyen sang Sensor: cap nhat dat,
+    // khong luu file va khong ghi log SET_PARAM (Sensor tu ghi WATER_APPLIED...)
+    if (g_config.type == DEVICE_SENSOR && strcmp(key, PARAM_WATER_APPLIED) == 0) {
+        return apply_effect(SENSOR_EFFECT_WATER, value);
+    }
+    if (g_config.type == DEVICE_SENSOR && strcmp(key, PARAM_FERTILIZER_APPLIED) == 0) {
+        return apply_effect(SENSOR_EFFECT_FERTILIZER, value);
+    }
     // Key chi danh cho file khoi dong, khong doi qua SET_PARAM tu mang
     if (strcmp(key, PARAM_SENSOR_SOURCE_ID) == 0) return DL_ERR_UNSUPPORTED;
 

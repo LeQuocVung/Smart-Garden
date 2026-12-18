@@ -186,13 +186,15 @@ int fertilizer_get_info(char *buffer, size_t capacity) {
     snprintf(buffer, capacity,
         "POWER=%s;FERTILIZING=%s;AUTO_ENABLED=%s;NMIN=%g;PMIN=%g;KMIN=%g;"
         "CURRENT_N=%s;CURRENT_P=%s;CURRENT_K=%s;"
-        "CONCENTRATION_G_PER_L=%g;VOLUME_L=%g;FERTILIZER_MASS_G=%g",
+        "CONCENTRATION_G_PER_L=%g;VOLUME_L=%g;FERTILIZER_MASS_G=%g;"
+        "RUN_ID=%s;FERTILIZED_TOTAL_G=%g",
         device_state_get_power() ? "ON" : "OFF",
         g_fert.fertilizing ? "YES" : "NO",
         g_fert.config.auto_enabled ? "ON" : "OFF",
         g_fert.config.nmin, g_fert.config.pmin, g_fert.config.kmin,
         n, p, k,
-        g_fert.config.concentration_g_per_l, g_fert.config.volume_l, mass
+        g_fert.config.concentration_g_per_l, g_fert.config.volume_l, mass,
+        device_state_run_id(), g_fert.fertilized_total_g
     );
     pthread_mutex_unlock(&fert_mutex);
     return 0;
@@ -209,6 +211,8 @@ int fertilizer_update(void) {
             g_fert.fertilizing = 0;
             g_fert.fertilize_start_time = 0;
             g_fert.cooldown_until = now + FERTILIZER_COOLDOWN_SEC; // Bắt đầu nghỉ 60s
+            // m = C x V cua chu ky vua xong; Controller chuyen tong nay sang Sensor
+            g_fert.fertilized_total_g += g_fert.config.concentration_g_per_l * g_fert.config.volume_l;
             log_dev("TIMER", "FERTILIZE", "COMPLETED");
         }
     }

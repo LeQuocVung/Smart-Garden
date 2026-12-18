@@ -89,6 +89,13 @@
 #define INFO_KEY_P "P"
 #define INFO_KEY_K "K"
 #define INFO_KEY_LAST_UPDATE "LAST_UPDATE"
+/* Tong luong may tuoi / may bon da lam tu khi chay (RUN_ID doi moi lan khoi dong) */
+#define INFO_KEY_RUN_ID "RUN_ID"
+#define INFO_KEY_WATERED_TOTAL_SEC "WATERED_TOTAL_SEC"
+#define INFO_KEY_FERTILIZED_TOTAL_G "FERTILIZED_TOTAL_G"
+/* Controller gui sang Sensor: "<DEVICE_ID>,<RUN_ID>,<tong>" de Sensor cap nhat dat */
+#define PARAM_WATER_APPLIED "WATER_APPLIED"
+#define PARAM_FERTILIZER_APPLIED "FERTILIZER_APPLIED"
 
 #define PARAM_HMIN "HMIN"
 #define PARAM_HMAX "HMAX"

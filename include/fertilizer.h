@@ -28,6 +28,7 @@ typedef struct {
     
     time_t fertilize_start_time;  // Thời điểm bắt đầu bón
     time_t cooldown_until;        // Thời điểm hết cooldown
+    double fertilized_total_g;    // Tong khoi luong phan da bon xong tu khi khoi dong
     
     SampleTracker sample;        // Nguon, SAMPLE_ID va han cua mau gan nhat
     
