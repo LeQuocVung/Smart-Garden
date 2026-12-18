@@ -23,11 +23,14 @@ static unsigned int g_rand_seed = 1;
 
 // Mau tiep theo lay dung gia tri da dat (gia tri khoi dong hoac dat tay khi test)
 static int g_exact_next = 1;
-// Fixture do am cho demo (file 031 muc 21): cac mau lan luot lay tung gia tri,
-// het danh sach thi giu gia tri cuoi; khi co fixture thi khong sinh ngau nhien.
-static double g_fixture[SENSOR_MAX_FIXTURE];
-static int g_fixture_count = 0;
-static int g_fixture_pos = 0;
+// Fixture cho demo (file 031 muc 21): moi kenh (do am, N, P, K) co danh sach rieng,
+// cac mau lan luot lay tung gia tri, het danh sach thi giu gia tri cuoi.
+// Khi co fixture o bat ky kenh nao thi khong sinh ngau nhien.
+static const char *const FIXTURE_NAMES[SENSOR_FIXTURE_CHANNELS] = {
+    "FIXTURE_HUMIDITY", "FIXTURE_N", "FIXTURE_P", "FIXTURE_K"};
+static double g_fixture[SENSOR_FIXTURE_CHANNELS][SENSOR_MAX_FIXTURE];
+static int g_fixture_count[SENSOR_FIXTURE_CHANNELS];
+static int g_fixture_pos[SENSOR_FIXTURE_CHANNELS];
 
 static void ensure_boot_id(void) {
     if (g_boot_id[0] != '\0') return;
@@ -58,11 +61,28 @@ static double round1(double val) {
     return round(val * 10.0) / 10.0;
 }
 
+static int fixture_active(void) {
+    for (int c = 0; c < SENSOR_FIXTURE_CHANNELS; c++) {
+        if (g_fixture_count[c] > 0) return 1;
+    }
+    return 0;
+}
+
+// Gia tri tiep theo cua mot kenh fixture; kenh khong co fixture thi giu nguyen
+static void next_fixture(SensorFixtureChannel channel, double *value) {
+    int *pos = &g_fixture_pos[channel];
+    if (g_fixture_count[channel] == 0) return;
+    *value = g_fixture[channel][*pos];
+    if (*pos < g_fixture_count[channel] - 1) (*pos)++;
+}
+
 // Lay mot mau; goi khi dang giu sensor_mutex
 static void take_sample(time_t now_mono) {
-    if (g_fixture_count > 0) {
-        g_sensor.humidity = g_fixture[g_fixture_pos];
-        if (g_fixture_pos < g_fixture_count - 1) g_fixture_pos++;
+    if (fixture_active()) {
+        next_fixture(SENSOR_FIXTURE_HUMIDITY, &g_sensor.humidity);
+        next_fixture(SENSOR_FIXTURE_N, &g_sensor.nitrogen);
+        next_fixture(SENSOR_FIXTURE_P, &g_sensor.phosphorus);
+        next_fixture(SENSOR_FIXTURE_K, &g_sensor.potassium);
     } else if (g_sensor.valid && !g_exact_next) {
         // Bien dong nhe quanh gia tri cu (file 031 muc 4.3)
         g_sensor.humidity   = g_sensor.humidity + random_double(-2.0, 2.0);
@@ -93,8 +113,8 @@ int sensor_init(int sample_interval_min) {
     ensure_boot_id();
     memset(&g_sensor, 0, sizeof(g_sensor));
     g_exact_next = 1;
-    g_fixture_count = 0;
-    g_fixture_pos = 0;
+    memset(g_fixture_count, 0, sizeof(g_fixture_count));
+    memset(g_fixture_pos, 0, sizeof(g_fixture_pos));
 
     // Gia tri ban dau cua mau dau tien
     g_sensor.humidity = 45.0;
@@ -165,18 +185,25 @@ int sensor_set_simulated_value(const SensorData *data) {
     return 0;
 }
 
-int sensor_set_fixture_humidity(const double *values, int count) {
+int sensor_set_fixture(SensorFixtureChannel channel, const double *values, int count) {
+    if ((int)channel < 0 || channel >= SENSOR_FIXTURE_CHANNELS) return -1;
     if (count < 0 || count > SENSOR_MAX_FIXTURE || (count > 0 && !values)) return -1;
+    double lo = channel == SENSOR_FIXTURE_HUMIDITY ? HUMIDITY_MIN_PCT : NPK_MIN_MG_KG;
+    double hi = channel == SENSOR_FIXTURE_HUMIDITY ? HUMIDITY_MAX_PCT : NPK_MAX_MG_KG;
     for (int i = 0; i < count; i++) {
-        if (!value_ok(values[i], HUMIDITY_MIN_PCT, HUMIDITY_MAX_PCT)) return -1;
+        if (!value_ok(values[i], lo, hi)) return -1;
     }
     pthread_mutex_lock(&sensor_mutex);
-    for (int i = 0; i < count; i++) g_fixture[i] = values[i];
-    g_fixture_count = count;
-    g_fixture_pos = 0;
+    for (int i = 0; i < count; i++) g_fixture[channel][i] = values[i];
+    g_fixture_count[channel] = count;
+    g_fixture_pos[channel] = 0;
     pthread_mutex_unlock(&sensor_mutex);
-    log_dev("SIMULATION", "FIXTURE_HUMIDITY", count > 0 ? "ON" : "OFF");
+    log_dev("SIMULATION", FIXTURE_NAMES[channel], count > 0 ? "ON" : "OFF");
     return 0;
+}
+
+int sensor_set_fixture_humidity(const double *values, int count) {
+    return sensor_set_fixture(SENSOR_FIXTURE_HUMIDITY, values, count);
 }
 
 int sensor_get_info(char *buffer, size_t capacity) {

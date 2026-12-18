@@ -25,6 +25,9 @@ typedef struct {
 #define SENSOR_KEY_P                "P"
 #define SENSOR_KEY_K                "K"
 #define SENSOR_KEY_FIXTURE_HUMIDITY "FIXTURE_HUMIDITY"
+#define SENSOR_KEY_FIXTURE_N        "FIXTURE_N"
+#define SENSOR_KEY_FIXTURE_P        "FIXTURE_P"
+#define SENSOR_KEY_FIXTURE_K        "FIXTURE_K"
 #define SENSOR_MAX_FIXTURE          10
 
 // Khoi tao: nguon tat, chua co mau. Mau dau lay ngay khi bat nguon.
@@ -36,7 +39,11 @@ int sensor_get_data(SensorData *out_data);
 int sensor_set_interval(int interval_min);
 // Dat gia tri cho mau tiep theo (che do mo phong/kiem thu). 0 neu hop le.
 int sensor_set_simulated_value(const SensorData *data);
-// Fixture do am cho demo, vd {25, 75}; count = 0 de tat. 0 neu hop le.
+// Kenh cua fixture demo: moi kenh mot danh sach gia tri rieng
+typedef enum { SENSOR_FIXTURE_HUMIDITY, SENSOR_FIXTURE_N, SENSOR_FIXTURE_P, SENSOR_FIXTURE_K,
+               SENSOR_FIXTURE_CHANNELS } SensorFixtureChannel;
+// Fixture cho demo, vd do am {25, 75} hoac N {15, 30}; count = 0 de tat. 0 neu hop le.
+int sensor_set_fixture(SensorFixtureChannel channel, const double *values, int count);
 int sensor_set_fixture_humidity(const double *values, int count);
 // Chuoi INFO "POWER=..;SENSOR_DATA_VALID=..;HUMIDITY=..;..;SAMPLE_AGE_SEC=.."
 int sensor_get_info(char *buffer, size_t capacity);

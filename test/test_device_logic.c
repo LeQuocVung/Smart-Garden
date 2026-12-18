@@ -701,6 +701,7 @@ static void test_startup_config(void) {
         "HUMIDITY=25\n"
         "N=15\nP=10\nK=20\n"
         "FIXTURE_HUMIDITY=25,75\n"
+        "FIXTURE_N=15,30\nFIXTURE_P=10,25\n"
         "BAD_KEY=1\n");
     memset(&cfg, 0, sizeof(cfg));
     snprintf(cfg.device_id, sizeof(cfg.device_id), "DEV-S01");
@@ -712,9 +713,10 @@ static void test_startup_config(void) {
     device_logic_set_power(1);
     CHECK(info_is("HUMIDITY", "25") && info_is("N", "15") && info_is("P", "10") && info_is("K", "20"));
     tick(60);
-    CHECK(info_is("HUMIDITY", "75") && info_is("N", "15") && info_is("K", "20"));
+    // N, P theo fixture rieng; K khong co fixture nen giu gia tri khoi dong
+    CHECK(info_is("HUMIDITY", "75") && info_is("N", "30") && info_is("P", "25") && info_is("K", "20"));
     tick(60);
-    CHECK(info_is("HUMIDITY", "75"));                        // giu gia tri cuoi
+    CHECK(info_is("HUMIDITY", "75") && info_is("N", "30") && info_is("P", "25")); // giu gia tri cuoi
 
     // Key khoi dong khong doi duoc qua SET_PARAM
     CHECK(device_logic_set_param("HUMIDITY", "50") == DL_ERR_UNSUPPORTED);
@@ -724,6 +726,10 @@ static void test_startup_config(void) {
     CHECK(device_logic_set_startup_param("FIXTURE_HUMIDITY", "25,abc") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_startup_param("FIXTURE_HUMIDITY", "25,,75") == DL_ERR_INVALID_ARG);
     CHECK(device_logic_set_startup_param("FIXTURE_HUMIDITY", "1,2,3,4,5,6,7,8,9,10,11") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_param("FIXTURE_N", "30") == DL_ERR_UNSUPPORTED);
+    CHECK(device_logic_set_startup_param("FIXTURE_K", "20,1001") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("FIXTURE_P", "-1") == DL_ERR_INVALID_ARG);
+    CHECK(device_logic_set_startup_param("FIXTURE_K", "20,300") == DL_OK);
 
     // Irrigation: SENSOR_SOURCE_ID tu file, SET_PARAM khong doi duoc
     write_file(path, "SENSOR_SOURCE_ID=DEV-S01\nHUMIDITY_RANGE=30,70\nWATER_DURATION_SEC=90\nAUTO_ENABLED=ON\n");
