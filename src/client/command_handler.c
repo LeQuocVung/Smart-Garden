@@ -22,12 +22,12 @@ const char *client_status_text(ClientStatus status)
 
 const char *const *device_parameters(DeviceType type, size_t *count)
 {
-    static const char *const sensor[] = {"SAMPLE_INTERVAL_MIN"};
-    static const char *const pump[] = {"HMIN", "HMAX", "SCHEDULE", "WATER_DURATION_SEC",
-                                       "AUTO_ENABLED"};
-    static const char *const feed[] = {"NMIN",     "PMIN",        "KMIN", "CONCENTRATION_G_PER_L",
-                                       "VOLUME_L", "AUTO_ENABLED"};
-    static const char *const light[] = {"POWER_WATT", "SCHEDULE", "SCHEDULE_ENABLED"};
+    static const char *const sensor[] = {PARAM_SAMPLE_INTERVAL_MIN};
+    static const char *const pump[] = {PARAM_HMIN, PARAM_HMAX, PARAM_SCHEDULE,
+                                       PARAM_WATER_DURATION_SEC, PARAM_AUTO_ENABLED};
+    static const char *const feed[] = {PARAM_NMIN,          PARAM_PMIN,   PARAM_KMIN,
+                                       PARAM_CONCENTRATION, PARAM_VOLUME, PARAM_AUTO_ENABLED};
+    static const char *const light[] = {PARAM_POWER_WATT, PARAM_SCHEDULE, PARAM_SCHEDULE_ENABLED};
     switch (type) {
     case DEVICE_SENSOR:
         *count = sizeof sensor / sizeof *sensor;
@@ -101,27 +101,32 @@ int parameter_valid(DeviceType type, const char *key, const char *value)
     if (i == count || !garden_valid_text(value, MAX_PAYLOAD_SIZE + 1)) {
         return 0;
     }
-    if (strstr(key, "ENABLED")) {
-        return !strcmp(value, "ON") || !strcmp(value, "OFF");
+    if (!strcmp(key, PARAM_AUTO_ENABLED) || !strcmp(key, PARAM_SCHEDULE_ENABLED)) {
+        return !strcmp(value, VAL_ON) || !strcmp(value, VAL_OFF);
     }
-    if (!strcmp(key, "SCHEDULE")) {
+    if (!strcmp(key, PARAM_SCHEDULE)) {
         return valid_schedule(type, value);
     }
     double number;
     if (!client_number(value, &number) || number < 0) {
         return 0;
     }
-    if (!strcmp(key, "HMIN")) {
+    if (!strcmp(key, PARAM_HMIN)) {
         return number < 100;
     }
-    if (!strcmp(key, "HMAX")) {
+    if (!strcmp(key, PARAM_HMAX)) {
         return number > 0 && number <= 100;
     }
-    if (!strcmp(key, "WATER_DURATION_SEC") || !strcmp(key, "SAMPLE_INTERVAL_MIN")) {
-        return strspn(value, "0123456789") == strlen(value) && number >= 1 &&
-               number <= (!strcmp(key, "SAMPLE_INTERVAL_MIN") ? 10 : 2147483647);
+    if (!strcmp(key, PARAM_SAMPLE_INTERVAL_MIN)) {
+        return strspn(value, "0123456789") == strlen(value) &&
+               number >= MIN_SAMPLE_INTERVAL_MIN && number <= MAX_SAMPLE_INTERVAL_MIN;
     }
-    return strstr(key, "MIN") != NULL || number > 0;
+    if (!strcmp(key, PARAM_WATER_DURATION_SEC)) {
+        return strspn(value, "0123456789") == strlen(value) && number >= 1 && number <= 2147483647;
+    }
+    /* NMIN, PMIN, KMIN may be 0; CONCENTRATION_G_PER_L, VOLUME_L, POWER_WATT must be > 0. */
+    return !strcmp(key, PARAM_NMIN) || !strcmp(key, PARAM_PMIN) || !strcmp(key, PARAM_KMIN) ||
+           number > 0;
 }
 
 /* Duplicate or empty fields are ambiguous. */
