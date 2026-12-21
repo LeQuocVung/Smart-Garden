@@ -3,6 +3,7 @@
 #include "tcp_client.h"
 
 #include "framing.h"
+#include "parser.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -143,22 +144,22 @@ static int connect_device(const DeviceRecord *device)
     return -1;
 }
 
+/* Split with the shared parser_split(), then reject a reply with too many fields,
+ * an empty field or a non-printable character. Returns 0 when the reply is invalid. */
 static size_t split_frame(char *payload, char **fields, size_t capacity)
 {
-    size_t count = 0;
-    while (count < capacity && *payload != '\0') {
-        fields[count++] = payload;
-        char *end = strchr(payload, '|');
-        if (end == NULL) {
-            return garden_valid_text(payload, MAX_PAYLOAD_SIZE + 1) ? count : 0;
-        }
-        *end = '\0';
-        if (!garden_valid_text(payload, MAX_PAYLOAD_SIZE + 1)) {
+    char *parts[MAX_PARSER_PARTS];
+    int count = 0;
+    if (parser_split(payload, parts, &count) != PROTO_OK || (size_t)count > capacity) {
+        return 0;
+    }
+    for (int i = 0; i < count; ++i) {
+        if (!garden_valid_text(parts[i], MAX_PAYLOAD_SIZE + 1)) {
             return 0;
         }
-        payload = end + 1;
+        fields[i] = parts[i];
     }
-    return 0;
+    return (size_t)count;
 }
 
 static ClientStatus exchange_frame(ClientSession *session, const char *request, char *response,
