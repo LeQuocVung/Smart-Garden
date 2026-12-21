@@ -55,17 +55,17 @@ static void change_password(ClientSession *session)
 
 static int compatible_threshold(ClientSession *session, const char *key, const char *value)
 {
-    if (strcmp(key, "HMIN") && strcmp(key, "HMAX")) {
+    if (strcmp(key, PARAM_HMIN) && strcmp(key, PARAM_HMAX)) {
         return 1;
     }
     const ClientCommand info = {.type = CLIENT_GET_INFO};
     ClientReply reply;
     char field[64];
     double other, candidate;
-    int minimum = !strcmp(key, "HMIN");
+    int minimum = !strcmp(key, PARAM_HMIN);
     if (client_send_request(session, &info, &reply) != CLIENT_OK ||
         reply.type != CLIENT_REPLY_INFO ||
-        !info_value(reply.data, minimum ? "HMAX" : "HMIN", field, sizeof field) ||
+        !info_value(reply.data, minimum ? PARAM_HMAX : PARAM_HMIN, field, sizeof field) ||
         !client_number(field, &other) || !client_number(value, &candidate)) {
         return 0;
     }
@@ -110,13 +110,13 @@ static void manual(ClientSession *session, DeviceType type)
         }
         return;
     }
-    const char *action = "FERTILIZE";
+    const char *action = MANUAL_ACT_FERTILIZE;
     if (type == DEVICE_IRRIGATION) {
-        action = choice == 1 ? "PUMP_ON" : "PUMP_OFF";
+        action = choice == 1 ? MANUAL_ACT_PUMP_ON : MANUAL_ACT_PUMP_OFF;
     } else if (type == DEVICE_LIGHT) {
-        action = choice == 1 ? "LIGHT_ON" : "LIGHT_OFF";
+        action = choice == 1 ? MANUAL_ACT_LIGHT_ON : MANUAL_ACT_LIGHT_OFF;
     }
-    ClientCommand command = {CLIENT_MANUAL, action, "-"};
+    ClientCommand command = {CLIENT_MANUAL, action, VAL_NONE};
     show_command_result(session, &command);
 }
 
@@ -167,7 +167,7 @@ void device_menu(DeviceManager *manager, const DeviceRecord *device, const char 
         } else {
             ClientCommand command = {.type = CLIENT_GET_INFO};
             if (choice != 2) {
-                command = (ClientCommand){CLIENT_CONTROL, "POWER", choice == 3 ? "ON" : "OFF"};
+                command = (ClientCommand){CLIENT_CONTROL, CTRL_KEY_POWER, choice == 3 ? VAL_ON : VAL_OFF};
             }
             show_command_result(session, &command);
         }
