@@ -11,10 +11,10 @@
 static const struct {
     DeviceType type;
     const char *name;
-} device_types[] = {{DEVICE_SENSOR, "SENSOR"},
-                    {DEVICE_IRRIGATION, "IRRIGATION"},
-                    {DEVICE_FERTILIZER, "FERTILIZER"},
-                    {DEVICE_LIGHT, "LIGHT"}};
+} device_types[] = {{DEVICE_SENSOR, DEV_TYPE_STR_SENSOR},
+                    {DEVICE_IRRIGATION, DEV_TYPE_STR_IRRIGATION},
+                    {DEVICE_FERTILIZER, DEV_TYPE_STR_FERTILIZER},
+                    {DEVICE_LIGHT, DEV_TYPE_STR_LIGHT}};
 
 const char *garden_device_type_name(DeviceType type)
 {
